@@ -14,6 +14,9 @@ const MIN_TEXT_SIZE = 28;
 const TEXT_DARK = "#4A2110";
 const TEXT_LIGHT = "#FFF8E8";
 
+/** Posters (built-in and custom) are rendered at this width. */
+export const FINAL_WIDTH = 1600;
+
 export class TextFitError extends Error {
   constructor(message) {
     super(message);
@@ -203,14 +206,19 @@ export function detectRegion(templateCanvas) {
       };
     }
   }
-  if (!best) return { ...DEFAULT_REGION };
-  const insetX = Math.max(0.012, (best.right - best.left) * 0.035);
-  const insetY = Math.max(0.018, (best.bottom - best.top) * 0.045);
+  const box = best || {
+    left: DEFAULT_REGION.left,
+    top: DEFAULT_REGION.top,
+    right: DEFAULT_REGION.right,
+    bottom: DEFAULT_REGION.bottom
+  };
+  const insetX = Math.max(0.012, (box.right - box.left) * 0.035);
+  const insetY = Math.max(0.018, (box.bottom - box.top) * 0.045);
   const result = normalizeRegion({
-    left: clamp(best.left + insetX, 0, 0.95),
-    top: clamp(best.top + insetY, 0, 0.95),
-    right: clamp(best.right - insetX, 0.05, 1),
-    bottom: clamp(best.bottom - insetY, 0.05, 1)
+    left: clamp(box.left + insetX, 0, 0.95),
+    top: clamp(box.top + insetY, 0, 0.95),
+    right: clamp(box.right - insetX, 0.05, 1),
+    bottom: clamp(box.bottom - insetY, 0.05, 1)
   });
   if (result.right - result.left < 0.25 || result.bottom - result.top < 0.08) {
     return { ...DEFAULT_REGION };
@@ -454,7 +462,93 @@ function drawDonorPhoto(ctx, photo, area) {
   ctx.drawImage(work, area.x, area.y);
 }
 
-export function renderReceipt(templateCanvas, normalizedRegion, text, photo = null) {
+function drawAlignedText(ctx, box, layout, color, textAlign) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(box.x, box.y, box.width, box.height);
+  ctx.clip();
+  ctx.fillStyle = color;
+  ctx.textAlign = textAlign;
+  ctx.textBaseline = "alphabetic";
+  const totalHeight = layout.height;
+  const startY = box.y + (box.height - totalHeight) / 2;
+  const leading = (layout.lineHeight - layout.ascent - layout.descent) / 2;
+  let baseline = startY + leading + layout.ascent;
+  const anchorX = textAlign === "left" ? box.x : box.x + box.width / 2;
+  ctx.font = fontString(layout.size);
+  for (const line of layout.lines) {
+    if (line) ctx.fillText(line, anchorX, baseline);
+    baseline += layout.lineHeight;
+  }
+  ctx.restore();
+}
+
+/**
+ * Top-anchored rendering used by the built-in poster: the max text size is
+ * limited so the full blessing sits in the upper part of the placeholder and
+ * a donor portrait keeps its space underneath.
+ */
+/**
+ * Finds the donor medallion in the bottom-right of the placeholder by looking
+ * for the red block that `composeResult` stamps over it. Returns true only when
+ * the stamp is clearly present, so an empty placeholder still uses its full
+ * width.
+ */
+function findDonorStamp(ctx, box, canvasHeight) {
+  const w = Math.max(1, Math.floor(box.width));
+  const scanTop = Math.floor(box.y + box.height * 0.5);
+  const scanBottom = Math.min(canvasHeight, Math.floor(box.y + box.height));
+  const scanHeight = scanBottom - scanTop;
+  if (scanHeight < 4 || w < 4) return false;
+  const data = ctx.getImageData(Math.floor(box.x), scanTop, w, scanHeight).data;
+  const right = Math.floor(w * 0.55);
+  let hits = 0;
+  for (let y = 0; y < scanHeight; y += 2) {
+    for (let x = right; x < w; x += 2) {
+      const i = (y * w + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (r > 90 && r < 175 && g < 85 && b < 85) hits += 1;
+    }
+  }
+  return hits > 30;
+}
+
+function renderHeadered(templateCanvas, normalizedRegion, text, { maxHeightRatio = 0.62, reservePhoto = false } = {}) {
+  const region = normalizeRegion(normalizedRegion);
+  const output = document.createElement("canvas");
+  output.width = templateCanvas.width;
+  output.height = templateCanvas.height;
+  const ctx = output.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(templateCanvas, 0, 0);
+  const padX = Math.round(output.width * 0.026);
+  const padTop = Math.round(output.height * 0.03);
+  const box = {
+    x: region.left * output.width + padX,
+    y: region.top * output.height + padTop,
+    width: (region.right - region.left) * output.width - padX * 2,
+    height: (region.bottom - region.top) * output.height - padTop * 2
+  };
+  if (box.width < 80 || box.height < 80) throw new TextFitError("පෙළ ස්ථානය කුඩා වැඩියි");
+  const color = averageLuminance(ctx, box) > 145 ? TEXT_DARK : TEXT_LIGHT;
+  // With the donor portrait in place (medallion detected) the blessing keeps to
+  // the upper part so the portrait stays visible; on an empty placeholder the
+  // paragraph may use the whole box.
+  const stamped = reservePhoto || findDonorStamp(ctx, box, output.height);
+  const textBox = {
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height * (stamped ? maxHeightRatio : 0.84)
+  };
+  const layout = fitText(ctx, text, textBox);
+  drawAlignedText(ctx, textBox, layout, color, "center");
+  return { canvas: output, layout, box: textBox, color };
+}
+
+export function renderReceipt(templateCanvas, normalizedRegion, text, photo = null, options = null) {
+  if (options && options.header === true) return renderHeadered(templateCanvas, normalizedRegion, text, options);
   const region = normalizeRegion(normalizedRegion);
   const output = document.createElement("canvas");
   output.width = templateCanvas.width;

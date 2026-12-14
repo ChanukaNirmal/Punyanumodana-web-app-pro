@@ -5,6 +5,7 @@ const DB_VERSION = 1;
 const STORE = "files";
 const TEMPLATE_KEY = "custom-template";
 const ACTIVATION_KEY = "activation-token";
+const REF_PREFIX = "ref-";
 
 const memory = new Map();
 
@@ -16,7 +17,6 @@ function openDatabase() {
     }
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     let settled = false;
-    const timer = setTimeout(() => finish(reject, new Error("IndexedDB timeout")), 2500);
     const finish = (callback, value) => {
       if (settled) {
         if (value && typeof value.close === "function") value.close();
@@ -30,9 +30,6 @@ function openDatabase() {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
     };
-    request.onsuccess = () => finish(resolve, request.result);
-    request.onerror = () => finish(reject, request.error || new Error("IndexedDB error"));
-    request.onblocked = () => finish(reject, new Error("IndexedDB blocked"));
   });
 }
 
@@ -45,10 +42,34 @@ function requestResult(request) {
 
 async function withStore(mode, callback) {
   const db = await openDatabase();
+  let settled = false;
+  let transaction;
   try {
-    const transaction = db.transaction(STORE, mode);
+    transaction = db.transaction(STORE, mode);
     const store = transaction.objectStore(STORE);
-    return await callback(store);
+    // Resolve only once the transaction has finished: closing the database
+    // while a request is still pending would abort it and leave the caller
+    // waiting forever. A transaction that already completed is fine.
+    const done = new Promise((resolve, reject) => {
+      transaction.oncomplete = () => {
+        settled = true;
+        resolve();
+      };
+      transaction.onerror = () => {
+        const error = transaction.error || new Error("IndexedDB transaction failed");
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
+      transaction.onabort = () => {
+        if (settled) return;
+        settled = true;
+        reject(transaction.error || new Error("IndexedDB transaction aborted"));
+      };
+    });
+    const value = await callback(store);
+    if (!settled) await done;
+    return value;
   } finally {
     db.close();
   }
@@ -81,6 +102,38 @@ export async function clearCustomTemplate() {
   memory.delete(TEMPLATE_KEY);
   try {
     await withStore("readwrite", (store) => requestResult(store.delete(TEMPLATE_KEY)));
+  } catch (error) {
+    // Nothing to clear.
+  }
+}
+
+/**
+ * The three reference images stay on the device (IndexedDB) so a poster can be
+ * finished after a reload or an iOS storage eviction. They are never uploaded.
+ */
+export async function saveReferencePhoto(slot, blob) {
+  if (!blob) return false;
+  const key = REF_PREFIX + slot;
+  try {
+    await withStore("readwrite", (store) => requestResult(store.put(blob, key)));
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+export async function loadReferencePhoto(slot) {
+  try {
+    const value = await withStore("readonly", (store) => requestResult(store.get(REF_PREFIX + slot)));
+    return value || null;
+  } catch (error) {
+    return null;
+  }
+}
+
+export async function clearReferencePhoto(slot) {
+  try {
+    await withStore("readwrite", (store) => requestResult(store.delete(REF_PREFIX + slot)));
   } catch (error) {
     // Nothing to clear.
   }
@@ -126,7 +179,9 @@ const defaults = {
   approval: "",
   region: { left: 0.055, top: 0.548, right: 0.945, bottom: 0.87 },
   templateMode: "builtin",
-  installSeen: "0"
+  installSeen: "0",
+  titleVariant: "title1",
+  styleVariant: "serene"
 };
 
 export function readSetting(key, fallback = "") {
@@ -226,6 +281,22 @@ export function getTemplateMode() {
 
 export function setTemplateMode(mode) {
   writeSetting("templateMode", mode);
+}
+
+export function getTitleVariant() {
+  return readSetting("titleVariant", defaults.titleVariant);
+}
+
+export function setTitleVariant(variant) {
+  writeSetting("titleVariant", variant);
+}
+
+export function getStyleVariant() {
+  return readSetting("styleVariant", defaults.styleVariant);
+}
+
+export function setStyleVariant(variant) {
+  writeSetting("styleVariant", variant);
 }
 
 export function supportsPersistentStorage() {

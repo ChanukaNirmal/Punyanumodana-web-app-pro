@@ -1,5 +1,5 @@
 /* Offline shell for the Punyanumodana web app. No backend, no analytics. */
-const CACHE_NAME = "punyanumodana-web-v1.3.2";
+const CACHE_NAME = "punyanumodana-web-v1.5.0";
 const SHELL = [
   "./",
   "./index.html",
@@ -10,12 +10,17 @@ const SHELL = [
   "./js/storage.js",
   "./js/text.js",
   "./js/render.js",
+  "./js/poster.js",
+  "./js/imagegen.js",
   "./js/pdf.js",
   "./js/pirith.js",
   "./js/dharma.js",
   "./js/crop.js",
   "./js/install.js",
   "./assets/template.png",
+  "./assets/title1.png",
+  "./assets/title2.png",
+  "./assets/title3.png",
   "./assets/NotoSerifSinhala.ttf",
   "./assets/OFL.txt",
   "./icons/favicon.svg",
@@ -28,7 +33,8 @@ const SHELL = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL))
+      // One missing file must not break the whole install.
+      .then((cache) => Promise.all(SHELL.map((url) => cache.add(url).catch(() => null))))
       .then(() => self.skipWaiting())
   );
 });

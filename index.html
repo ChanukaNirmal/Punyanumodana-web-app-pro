@@ -56,12 +56,12 @@
           <h2>ඔබගේ පුණ්‍යානුමෝදනා පත් <span>තත්පර කිහිපයකින්</span></h2>
           <p class="intro-copy">Template එක තෝරන්න. දායකයාගේ නම හා දායකත්වය ලියන්න. පත PNG හෝ A4 PDF ලෙස සුරකින්න. සියල්ල ඔබගේ උපාංගයේම සිදුවේ.</p>
           <ul class="feature-list">
-            <li><span class="feature-check">✓</span><span>ඔෆ්ලයින් — internet නැතිවත් වැඩ කරයි</span></li>
-            <li><span class="feature-check">✓</span><span>ඔබගේ පෝස්ටරය upload කර පෙළ ස්ථානය හරියටම සකසන්න</span></li>
+            <li><span class="feature-check">✓</span><span>ඔෆ්ලයින්  internet නැතිවත් වැඩ කරයි</span></li>
+            <li><span class="feature-check">✓</span><span>මාතෘකාව හා ඡායාරූප දී ලස්සන template එකක් සාදන්න</span></li>
             <li><span class="feature-check">✓</span><span>WhatsApp, Print, PNG සහ PDF</span></li>
           </ul>
           <div class="quote-card">
-            <span class="quote-mark">“</span>
+            <span class="quote-mark"></span>
             <p>සාධු! සාධු!! සාධු!!!</p>
           </div>
         </div>
@@ -117,7 +117,7 @@
           <div>
             <p class="kicker">පුණ්‍යානුමෝදනා පත</p>
             <h2>අලුත් පත් සාදන්න</h2>
-            <p class="intro-copy">පෝස්ටරය තෝරා, විස්තර පුරවා, පත සාදන්න.</p>
+            <p class="intro-copy">මාතෘකාව ලියා, ඡායාරූප 3ක් එක් කර, ඔබේම පුණ්‍යානුමෝදනා template එකක් සකසන්න.</p>
           </div>
           <span class="status-pill"><span></span><span id="statusText">නොමිලේ</span></span>
         </div>
@@ -131,11 +131,71 @@
         </div>
 
         <form id="receiptForm" novalidate>
+          <section class="card topic-card" id="topicCard">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">01 · මාතෘකාව</p>
+                <h3>පින්කම / ඉදිකිරීමේ මාතෘකාව</h3>
+              </div>
+              <span id="topicCount" class="meta-label">0 / 160</span>
+            </div>
+            <p class="card-copy">මෙම මාතෘකාව "පුණ්‍යානුමෝදනා!" ලාංඡනයට පහළින්, පතේ මධ්‍යයේ ලස්සනට යොදනු ලැබේ.</p>
+            <div class="field">
+              <label class="sr-only" for="eventTopic">පින්කම / ඉදිකිරීමේ මාතෘකාව</label>
+              <textarea id="eventTopic" name="eventTopic" maxlength="160" rows="2" placeholder="උදා: බියගම ශ්‍රී බෝධිදෘමාරාම විහාරස්ථානයේ බෝධි ප්‍රාකාරය සංවර්ධනය" enterkeyhint="next"></textarea>
+              <p id="topicError" class="field-error" hidden></p>
+            </div>
+          </section>
+
+          <section class="card refs-card" id="refsCard">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">02 · ඡායාරූප</p>
+                <h3>සැලැස්මට අදාළ ඡායාරූප</h3>
+              </div>
+              <span id="photoCount" class="meta-label">0 / 2 අවශ්‍ය</span>
+            </div>
+            <p class="card-copy">මේවා upload කළ පසු ඒවාට ගැලපෙන ලස්සන Buddhist vibe template එකක් සකසයි. ඡායාරූප ඔබගේ උපාංගයෙන් එළියට යන්නේ නැත.</p>
+            <div class="ref-grid">
+              <div class="ref-slot" data-slot="donor">
+                <span class="ref-badge">1</span>
+                <div class="ref-thumb" id="donorThumb"><span aria-hidden="true">☸</span></div>
+                <p class="ref-title">දායකයාගේ ඡායාරූපය</p>
+                <p class="ref-note">අත්‍යවශ්‍ය නොවේ · රවුම් ලාංඡනයක් ලෙස පතට එකතු වේ</p>
+                <div class="button-row">
+                  <button class="btn btn-quiet btn-small ref-pick" data-slot="donor" type="button">ඡායාරූපය එක් කරන්න</button>
+                  <button class="btn btn-quiet btn-small ref-clear" data-slot="donor" type="button" hidden>ඉවත් කරන්න</button>
+                </div>
+              </div>
+              <div class="ref-slot" data-slot="primary">
+                <span class="ref-badge">2</span>
+                <div class="ref-thumb" id="primaryThumb"><span aria-hidden="true">☸</span></div>
+                <p class="ref-title">පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපයක්</p>
+                <p class="ref-note">අවශ්‍යයි</p>
+                <div class="button-row">
+                  <button class="btn btn-quiet btn-small ref-pick" data-slot="primary" type="button">ඡායාරූපය එක් කරන්න</button>
+                  <button class="btn btn-quiet btn-small ref-clear" data-slot="primary" type="button" hidden>ඉවත් කරන්න</button>
+                </div>
+              </div>
+              <div class="ref-slot" data-slot="secondary">
+                <span class="ref-badge">3</span>
+                <div class="ref-thumb" id="secondaryThumb"><span aria-hidden="true">☸</span></div>
+                <p class="ref-title">තවත් අදාළ ඡායාරූපයක්</p>
+                <p class="ref-note">අත්‍යවශ්‍ය නොවේ</p>
+                <div class="button-row">
+                  <button class="btn btn-quiet btn-small ref-pick" data-slot="secondary" type="button">ඡායාරූපය එක් කරන්න</button>
+                  <button class="btn btn-quiet btn-small ref-clear" data-slot="secondary" type="button" hidden>ඉවත් කරන්න</button>
+                </div>
+              </div>
+            </div>
+            <p id="refError" class="field-error" hidden></p>
+          </section>
+
           <div class="layout-grid">
             <section class="card template-card">
               <div class="card-heading">
                 <div>
-                  <p class="eyebrow">01 · TEMPLATE</p>
+                  <p class="eyebrow">03 · TEMPLATE</p>
                   <h3>පෝස්ටරය</h3>
                 </div>
                 <span id="templateName" class="meta-label">සාමාන්‍ය පෝස්ටරය</span>
@@ -145,8 +205,8 @@
                 <div id="regionOverlay" class="region-overlay"><span>පෙළ තැබෙන තැන</span></div>
               </div>
               <div class="template-meta">
-                <span id="templateSize">—</span>
-                <span>පෙළ කොටුව තුළම රැඳේ</span>
+                <span id="templateSize"></span>
+                <span>පෙළ කොටුව උඩු කොටසේම රැඳේ</span>
               </div>
               <div class="button-row">
                 <button id="uploadTemplateBtn" class="btn btn-quiet btn-small" type="button">Template upload</button>
@@ -154,12 +214,41 @@
                 <button id="editRegionBtn" class="btn btn-outline btn-small" type="button">පෙළ ස්ථානය සකසන්න</button>
               </div>
               <p class="hint">ඔබගේ පෝස්ටරයේ placeholder එකට ගැලපෙන ලෙස කොටුව drag/resize කරන්න. පෙළ ප්‍රමාණය ස්වයංක්‍රීයව ගැලපේ.</p>
+
+              <div class="style-panel">
+                <div class="style-group">
+                  <span class="field-label">මාතෘකා අකුරු (Title)</span>
+                  <div class="title-grid" role="radiogroup" aria-label="මාතෘකා අකුරු">
+                    <label class="title-choice">
+                      <input type="radio" name="titleVariant" value="title1">
+                      <span class="title-card"><img src="assets/title1.png" alt="රන් අකුරු" loading="lazy"><small>රන් අකුරු</small></span>
+                    </label>
+                    <label class="title-choice">
+                      <input type="radio" name="titleVariant" value="title2">
+                      <span class="title-card"><img src="assets/title2.png" alt="ලා රන් අකුරු" loading="lazy"><small>ලා රන්</small></span>
+                    </label>
+                    <label class="title-choice">
+                      <input type="radio" name="titleVariant" value="title3">
+                      <span class="title-card"><img src="assets/title3.png" alt="රන් ලියවිල්ල" loading="lazy"><small>රන් ලියවිල්ල</small></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="style-group">
+                  <span class="field-label">Template විලාසය</span>
+                  <div class="choice-grid choice-grid-compact">
+                    <label class="choice"><input type="radio" name="posterStyle" value="serene"><span>සන්සුන්</span></label>
+                    <label class="choice"><input type="radio" name="posterStyle" value="watercolor"><span>ජල වර්ණ</span></label>
+                    <label class="choice"><input type="radio" name="posterStyle" value="dawn"><span>අරුණෝදය</span></label>
+                    <label class="choice"><input type="radio" name="posterStyle" value="festive"><span>සැරසිලි</span></label>
+                  </div>
+                </div>
+              </div>
             </section>
 
             <section class="card details-card">
               <div class="card-heading">
                 <div>
-                  <p class="eyebrow">02 · DETAILS</p>
+                  <p class="eyebrow">04 · DETAILS</p>
                   <h3>දායක විස්තර</h3>
                 </div>
               </div>
@@ -200,17 +289,7 @@
                   </label>
                 </div>
               </div>
-              <div class="field photo-field">
-                <span class="field-label">දායකයාගේ ඡායාරූපය <small>(අවශ්‍ය නම් පමණි)</small></span>
-                <div class="photo-picker">
-                  <div id="photoPreview" class="photo-preview" hidden><img id="photoPreviewImg" alt="දායකයාගේ ඡායාරූපය"></div>
-                  <div class="button-row">
-                    <button id="donorPhotoBtn" class="btn btn-quiet btn-small" type="button">ඡායාරූපය එක් කරන්න</button>
-                    <button id="recropPhotoBtn" class="btn btn-quiet btn-small" type="button" hidden>නැවත කපන්න</button>
-                    <button id="removePhotoBtn" class="btn btn-quiet btn-small" type="button" hidden>ඉවත් කරන්න</button>
-                  </div>
-                </div>
-              </div>
+              <p class="hint">දායකයාගේ ඡායාරූපය ඉහළ "සැලැස්මට අදාළ ඡායාරූප" කොටසෙන් එක් කරන්න. එය පතේ රවුම් ලාංඡනය ලෙස ගැලපේ.</p>
             </section>
           </div>
 
@@ -218,7 +297,7 @@
             <div class="pirith-heading">
               <span class="pirith-mark" aria-hidden="true">☸</span>
               <div>
-                <p class="eyebrow">04 · PIRITH PIYASA</p>
+                <p class="eyebrow">05 · PIRITH PIYASA</p>
                 <h3>පුණ්‍යානුමෝදනා පිරිත් පියස</h3>
               </div>
             </div>
@@ -238,7 +317,7 @@
             <div class="pirith-heading">
               <span class="dharma-mark" aria-hidden="true">☸</span>
               <div>
-                <p class="eyebrow">05 · DHARMA VIMANSA</p>
+                <p class="eyebrow">06 · DHARMA VIMANSA</p>
                 <h3>පුණ්‍යානුමෝදනා ධර්ම විමංසා</h3>
               </div>
             </div>
@@ -257,7 +336,7 @@
           <section class="card manual-card">
             <div class="card-heading">
               <div>
-                <p class="eyebrow">06 · OPTIONAL</p>
+                <p class="eyebrow">07 · OPTIONAL</p>
                 <h3>අමතර පණිවිඩය <span class="optional">අවශ්‍ය නම් පමණි</span></h3>
               </div>
               <span id="manualCount" class="meta-label">0 / 1400</span>
@@ -271,10 +350,10 @@
             <p id="generateError" class="error-box" role="alert" hidden></p>
             <div class="generate-row">
               <button id="generateBtn" class="btn btn-primary btn-large" type="submit">
-                <span>පුණ්‍යානුමෝදනා පත සාදන්න</span>
+                <span id="generateBtnText">පුණ්‍යානුමෝදනා පත සාදන්න</span>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
-              <span class="hint">පත සෑදීමෙන් පසු PNG, PDF, WhatsApp හෝ Print තෝරන්න.</span>
+              <span class="hint" id="generateHint">පත සෑදීමෙන් පසු PNG, PDF, WhatsApp හෝ Print තෝරන්න.</span>
             </div>
           </div>
         </form>
@@ -309,7 +388,7 @@
               </div>
             </div>
           </div>
-          <p id="resultHint" class="hint">PNG එක Photos/Files තුළද, PDF එක A4 පිටු ලෙසද සුරකින්න පුළුවන්. පිරිත් පියස හෝ ධර්ම විමංසා තෝරා ඇත්නම් PDF එක පිටු 2–3ක් වේ. WhatsApp බොත්තමෙන් ගොනුවම යැවිය හැක; browser එකේදී share sheet එකෙන් WhatsApp තෝරන්න.</p>
+          <p id="resultHint" class="hint">PNG එක Photos/Files තුළද, PDF එක A4 පිටු ලෙසද සුරකින්න පුළුවන්. පිරිත් පියස හෝ ධර්ම විමංසා තෝරා ඇත්නම් PDF එක පිටු 2-3ක් වේ. WhatsApp බොත්තමෙන් ගොනුවම යැවිය හැක; browser එකේදී share sheet එකෙන් WhatsApp තෝරන්න.</p>
         </section>
       </section>
     </main>
@@ -327,7 +406,7 @@
   </div>
   <div id="printArea" aria-hidden="true"><img id="printImage" alt=""></div>
   <input id="templateInput" type="file" accept="image/*" hidden>
-  <input id="donorPhotoInput" type="file" accept="image/*" hidden>
+  <input id="refInput" type="file" accept="image/*" hidden>
 
   <noscript>
     <div class="noscript">මෙම ඇප් එක භාවිත කිරීමට JavaScript සක්‍රීය කරන්න.</div>

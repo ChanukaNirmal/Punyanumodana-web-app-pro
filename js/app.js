@@ -6,21 +6,28 @@ import {
 } from "./activation.js";
 import {
   clearCustomTemplate,
+  clearReferencePhoto,
   defaultRegion,
   getApproval,
   getRequestKey,
+  getStyleVariant,
   getTemplateMode,
+  getTitleVariant,
   loadActivationBackup,
   loadCustomTemplate,
+  loadReferencePhoto,
   normalizeRegion,
   readRegion,
   readSetting,
   saveActivationBackup,
   saveCustomTemplate,
+  saveReferencePhoto,
   setApproval,
   setInstallSeen,
   setRequestKey,
+  setStyleVariant,
   setTemplateMode,
+  setTitleVariant,
   writeRegion,
   writeSetting
 } from "./storage.js";
@@ -41,6 +48,8 @@ import {
   renderReceipt,
   timestampName
 } from "./render.js";
+import { TITLE_VARIANTS, loadTitleImage, paintPoster, posterAspect } from "./poster.js";
+import { analyzeReference, buildScene, generateBackground } from "./imagegen.js";
 import { createPdfBlob } from "./pdf.js";
 import {
   PIRITH_LINK_RECT,
@@ -54,7 +63,6 @@ import {
   buildDharmaCaption,
   renderDharmaPage
 } from "./dharma.js";
-import { openPhotoCropper } from "./crop.js";
 import {
   hasInstallPrompt,
   initInstall,
@@ -68,10 +76,14 @@ import { buildReceiptText, donationExamples } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 
+const REF_SLOTS = ["donor", "primary", "secondary"];
+
 const state = {
-  photo: null,
-  photoSource: null,
-  photoUrl: "",
+  refs: { donor: null, primary: null, secondary: null },
+  titleVariant: getTitleVariant(),
+  styleVariant: getStyleVariant(),
+  generated: null,
+  generating: null,
   requestKey: "",
   approval: "",
   activated: false,
@@ -131,6 +143,12 @@ async function init() {
   updateInstallButton();
   registerServiceWorker();
   populateDonationHelp();
+
+  // The editor only needs the bundled font and the device's own files, so the
+  // poster is shown and painted straight away: a blocked or slow IndexedDB must
+  // never leave the user looking at a blank poster while activation is checked.
+  showMain();
+  const editor = startEditor();
   await ensureFont();
 
   if (!isSecureCryptoAvailable()) {
@@ -139,8 +157,6 @@ async function init() {
     $("activateBtn").disabled = true;
     $("copyRequestBtn").disabled = true;
     $("shareRequestBtn").disabled = true;
-    showMain();
-    await loadTemplate();
     return;
   }
 
@@ -150,8 +166,6 @@ async function init() {
   if (durable) {
     await persistActivation(durable.requestKey, durable.approval, { notify: false, backup: false });
     writeTransfer(durable.requestKey, durable.approval);
-    showMain();
-    await loadTemplate();
     return;
   }
 
@@ -160,8 +174,6 @@ async function init() {
   } catch (error) {
     showActivationError("Request Key සෑදීමේ දෝෂයක්: " + (error.message || "Web Crypto"));
     $("activateBtn").disabled = true;
-    showMain();
-    await loadTemplate();
     return;
   }
   $("requestKey").textContent = state.requestKey;
@@ -170,19 +182,22 @@ async function init() {
   const storedApproval = getApproval();
   if (canonical && storedApproval && await verifyApproval(canonical, storedApproval)) {
     await persistActivation(canonical, storedApproval, { notify: false, backup: false });
-    showMain();
-    await loadTemplate();
     return;
   }
 
-  if (await consumeTransfer()) {
-    showMain();
-    await loadTemplate();
-    return;
-  }
+  await consumeTransfer();
+  await editor;
+}
 
-  showMain();
+/** Restore the reference photos, then paint the poster once. */
+async function startEditor() {
+  // Paint first: the poster only needs the bundled title assets. The saved
+  // reference photos come from IndexedDB, which a locked-down browser can stall
+  // indefinitely, and they must never hold the preview hostage.
+  await ensureFont();
   await loadTemplate();
+  await restoreReferences();
+  if (Object.values(state.refs).some(Boolean)) await renderTemplatePreview();
 }
 
 function encodeTransfer(requestKey, approval) {
@@ -425,11 +440,23 @@ function setupStaticEvents() {
   $("transferInput").addEventListener("input", hideTransferError);
   $("uploadTemplateBtn").addEventListener("click", () => $("templateInput").click());
   $("templateInput").addEventListener("change", onTemplatePicked);
-  $("donorPhotoBtn").addEventListener("click", () => $("donorPhotoInput").click());
-  $("donorPhotoInput").addEventListener("change", onDonorPhotoPicked);
-  $("recropPhotoBtn").addEventListener("click", recropDonorPhoto);
-  $("removePhotoBtn").addEventListener("click", clearDonorPhoto);
   $("defaultTemplateBtn").addEventListener("click", resetTemplate);
+  $("eventTopic").addEventListener("input", onTopicEdited);
+  $("refInput").addEventListener("change", onReferencePicked);
+  document.querySelectorAll(".ref-pick").forEach((button) => {
+    button.addEventListener("click", () => pickReference(button.dataset.slot));
+  });
+  document.querySelectorAll(".ref-clear").forEach((button) => {
+    button.addEventListener("click", () => clearReference(button.dataset.slot));
+  });
+  document.querySelectorAll("input[name=titleVariant]").forEach((input) => {
+    input.checked = input.value === state.titleVariant;
+    input.addEventListener("change", onTitlePicked);
+  });
+  document.querySelectorAll("input[name=posterStyle]").forEach((input) => {
+    input.checked = input.value === state.styleVariant;
+    input.addEventListener("change", onStylePicked);
+  });
   $("editRegionBtn").addEventListener("click", openRegionEditor);
   $("savePngBtn").addEventListener("click", savePng);
   $("savePdfBtn").addEventListener("click", savePdf);
@@ -453,6 +480,8 @@ function setupStaticEvents() {
   window.addEventListener("online", updateNetworkBadge);
   window.addEventListener("offline", updateNetworkBadge);
   updateNetworkBadge();
+  updatePhotoCount();
+  updateTopicCount();
 }
 
 function updatePirithOption() {
@@ -548,7 +577,7 @@ function refreshUsageUi() {
   const button = $("openActivationBtn");
   $("statusText").textContent = state.activated ? "සක්‍රීයයි" : "නොමිලේ";
   if (state.activated) {
-    $("usageTitle").textContent = "සක්‍රීය කර ඇත — අසීමිත පත්";
+    $("usageTitle").textContent = "සක්‍රීය කර ඇත  අසීමිත පත්";
     $("usageDetail").textContent = "";
     button.hidden = true;
     return;
@@ -751,57 +780,366 @@ function updateInstallButton() {
   button.title = installLeadText();
 }
 
+/* ------------------------------------------------------------------ */
+/* Topic + reference photos                                            */
+/* ------------------------------------------------------------------ */
+
+function currentTopic() {
+  return $("eventTopic").value.replace(/\s+/g, " ").trim();
+}
+
+function updateTopicCount() {
+  const value = $("eventTopic").value;
+  $("topicCount").textContent = value.length + " / 160";
+}
+
+function onTopicEdited() {
+  updateTopicCount();
+  $("topicError").hidden = true;
+  $("eventTopic").removeAttribute("aria-invalid");
+  renderTemplatePreview();
+}
+
+function onTitlePicked(event) {
+  state.titleVariant = TITLE_VARIANTS.some((item) => item.id === event.target.value)
+    ? event.target.value
+    : "title1";
+  setTitleVariant(state.titleVariant);
+  // The title is painted locally, so the AI header stays valid.
+  renderTemplatePreview();
+}
+
+function onStylePicked(event) {
+  state.styleVariant = event.target.value || "serene";
+  setStyleVariant(state.styleVariant);
+  // A different style means a different painting; ask again next time.
+  if (state.generated && !state.generating) {
+    state.generated = null;
+    refreshGeneratedBackground().then(() => renderTemplatePreview());
+  }
+}
+
+function setReference(slot, image, source) {
+  const current = state.refs[slot];
+  if (current && current.url && current.url.startsWith("blob:")) URL.revokeObjectURL(current.url);
+  state.refs[slot] = { image, url: source };
+  const thumb = $(slot + "Thumb");
+  if (thumb) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = source;
+    thumb.replaceChildren(img);
+  }
+  const card = document.querySelector(".ref-slot[data-slot=\"" + slot + "\"]");
+  if (card) card.classList.add("is-filled");
+  const clearBtn = document.querySelector(".ref-clear[data-slot=\"" + slot + "\"]");
+  if (clearBtn) clearBtn.hidden = false;
+  updatePhotoCount();
+}
+
+async function clearReference(slot) {
+  const current = state.refs[slot];
+  if (current && current.url && current.url.startsWith("blob:")) URL.revokeObjectURL(current.url);
+  state.refs[slot] = null;
+  const thumb = $(slot + "Thumb");
+  if (thumb) {
+    const mark = document.createElement("span");
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = "☸";
+    thumb.replaceChildren(mark);
+  }
+  const card = document.querySelector(".ref-slot[data-slot=\"" + slot + "\"]");
+  if (card) card.classList.remove("is-filled");
+  const clearBtn = document.querySelector(".ref-clear[data-slot=\"" + slot + "\"]");
+  if (clearBtn) clearBtn.hidden = true;
+  updatePhotoCount();
+  await clearReferencePhoto(slot);
+  // A different set of photos means a different painting; drop the old one so
+  // the next generate asks the API again.
+  if (slot !== "donor") state.generated = null;
+  await renderTemplatePreview();
+}
+
+function updatePhotoCount() {
+  const count = REF_SLOTS.filter((slot) => state.refs[slot]).length;
+  $("photoCount").textContent = state.refs.primary
+    ? count + " / 3 අදාළ ඡායාරූප"
+    : count + " / 2 අවශ්‍ය";
+  $("refsCard").classList.toggle("is-ready", Boolean(state.refs.primary));
+}
+
+let activeRefSlot = "primary";
+
+function pickReference(slot) {
+  activeRefSlot = REF_SLOTS.includes(slot) ? slot : "primary";
+  $("refInput").value = "";
+  $("refInput").click();
+}
+
+async function onReferencePicked(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.type && !file.type.startsWith("image/")) {
+    showToast("කරුණාකර රූප ගොනුවක් තෝරන්න.");
+    input.value = "";
+    return;
+  }
+  setBusy(true, "ඡායාරූපය සකසමින්...");
+  try {
+    const blob = await normalizeReference(file);
+    const source = URL.createObjectURL(blob);
+    const image = await loadImage(source);
+    setReference(activeRefSlot, image, source);
+    saveReferencePhoto(activeRefSlot, blob).catch(() => {});
+    $("refError").hidden = true;
+    $("refsCard").classList.remove("has-error");
+    setBusy(false);
+    await renderTemplatePreview();
+    showToast("ඡායාරූපය එක් කරන ලදී.");
+  } catch (error) {
+    showToast(error.message || "ඡායාරූපය කියවිය නොහැක.");
+  } finally {
+    input.value = "";
+    setBusy(false);
+  }
+}
+
+/** Cap the long edge and re-encode so IndexedDB and canvas stay fast on phones. */
+async function normalizeReference(file) {
+  const image = await imageFromFile(file);
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  const longest = Math.max(width, height);
+  if (longest <= 2000 && file.size <= 3.5 * 1024 * 1024) {
+    return file;
+  }
+  const scale = Math.min(1, 2000 / longest);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvasToBlob(canvas, "image/jpeg", 0.9);
+}
+
+async function restoreReferences() {
+  for (const slot of REF_SLOTS) {
+    const blob = await loadReferencePhoto(slot);
+    if (!blob) continue;
+    try {
+      const source = URL.createObjectURL(blob);
+      const image = await loadImage(source);
+      setReference(slot, image, source);
+    } catch (error) {
+      // A broken entry is simply treated as empty.
+    }
+  }
+  updatePhotoCount();
+}
+
+/* ------------------------------------------------------------------ */
+/* Template (built-in generated poster or an uploaded one)             */
+/* ------------------------------------------------------------------ */
+
+function isCustomTemplate() {
+  return getTemplateMode() === "custom";
+}
+
+/** Paint the built-in poster at `width` px (final layout scaled down). */
+async function paintBuiltInPreview(width) {
+  const topic = currentTopic();
+  const titleImage = await loadTitleImage(state.titleVariant);
+  const { canvas, layout, measured } = await paintPoster({
+    topic,
+    titleImage,
+    sidePhoto: state.refs.primary ? state.refs.primary.image : null,
+    bannerPhoto: state.refs.secondary ? state.refs.secondary.image : null,
+    donorPhoto: state.refs.donor ? state.refs.donor.image : null,
+    background: state.generated ? state.generated.image : null,
+    width
+  });
+  return { canvas, layout, measured };
+}
+
 async function loadTemplate() {
-  let canvas = null;
-  let custom = false;
-  if (getTemplateMode() === "custom") {
+  state.loading = true;
+  try {
+    await loadTemplateInner();
+  } catch (error) {
+    state.loadError = String(error && (error.stack || error.message || error));
+  } finally {
+    state.loading = false;
+  }
+}
+
+async function loadTemplateInner() {
+  if (isCustomTemplate()) {
     const blob = await loadCustomTemplate();
     if (blob) {
       let url = "";
       try {
         url = URL.createObjectURL(blob);
         const image = await loadImage(url);
-        canvas = rasterizeTemplate(image, false);
-        custom = true;
+        state.templateCanvas = rasterizeTemplate(image, false);
+        state.isCustom = true;
+        state.region = readRegion();
+        renderTemplatePreview();
+        return;
       } catch (error) {
-        canvas = null;
+        state.templateCanvas = null;
       } finally {
         if (url) URL.revokeObjectURL(url);
       }
     }
   }
-  if (!canvas) {
-    try {
-      const image = await loadImage("assets/template.png");
-      canvas = rasterizeTemplate(image, true);
-      custom = false;
-      if (getTemplateMode() === "custom") setTemplateMode("builtin");
-    } catch (error) {
-      $("templateName").textContent = "පෝස්ටරය load කළ නොහැක";
-      showToast("Template එක load කිරීමේ දෝෂයක්.");
-      return;
-    }
-  }
-  state.templateCanvas = canvas;
-  state.isCustom = custom;
-  state.region = readRegion();
-  renderTemplatePreview();
+  if (getTemplateMode() === "custom") setTemplateMode("builtin");
+  state.isCustom = false;
+  await renderTemplatePreview();
 }
 
-function renderTemplatePreview() {
+let previewRenderToken = 0;
+
+/**
+ * The built-in poster is painted at final resolution (1600 px wide) as a data
+ * URL, so the preview and render.js use exactly the same pixels; the DOM canvas
+ * only ever draws a downscaled copy. Low-memory browsers can fail to allocate
+ * the large canvas, so progressively smaller widths are tried.
+ */
+async function paintTemplateDataUrl() {
+  for (const width of [1600, 1280, 1000]) {
+    const painted = await paintBuiltInPreview(width);    const url = painted.canvas.toDataURL("image/png");
+    const image = await loadImage(url);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth || image.width;
+    canvas.height = image.naturalHeight || image.height;
+    canvas.getContext("2d").drawImage(image, 0, 0);
+    return { canvas, region: painted.layout.region, measured: painted.measured, layout: painted.layout };
+  }
+  throw new Error("පෝස්ටරය සෑදීමට නොහැක");
+}
+
+async function renderTemplatePreview() {
   const canvas = $("templatePreview");
+  const token = ++previewRenderToken;
+  $("templateStage").classList.toggle("is-generating", Boolean(state.generating));
+  if (!isCustomTemplate()) {
+    try {
+      const painted = await paintTemplateDataUrl();
+      if (token !== previewRenderToken) return;
+      state.templateCanvas = painted.canvas;
+      state.region = painted.region;
+      state.measured = painted.measured;
+      drawPreviewCanvas(canvas, painted.canvas);
+      if (state.generating) paintGeneratingBadge(canvas, painted.layout);
+      updateRegionOverlay();
+      updateTemplateMeta();
+      return;
+    } catch (error) {
+      // Fall through to a static preview below.
+    }
+  }
   if (!state.templateCanvas) {
-    canvas.width = 1;
-    canvas.height = 1;
+    canvas.width = 600;
+    canvas.height = Math.round(600 / posterAspect());
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#FFF6E4";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     return;
   }
-  const preview = previewCanvas(state.templateCanvas, 900);
-  canvas.width = preview.width;
-  canvas.height = preview.height;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(preview, 0, 0);
+  drawPreviewCanvas(canvas, state.templateCanvas);
   updateRegionOverlay();
   updateTemplateMeta();
+}
+
+function drawPreviewCanvas(target, source) {
+  const preview = previewCanvas(source, 900);
+  target.width = preview.width;
+  target.height = preview.height;
+  const ctx = target.getContext("2d");
+  ctx.drawImage(preview, 0, 0);
+}
+
+function paintGeneratingBadge(canvas, layout) {
+  const ctx = canvas.getContext("2d");
+  const scale = canvas.width / layout.width;
+  const box = layout.placeholderBox;
+  const x = box.x * scale;
+  const y = box.y * scale;
+  const width = box.width * scale;
+  const height = box.height * scale;
+  ctx.save();
+  ctx.fillStyle = "rgba(255, 250, 236, 0.82)";
+  ctx.fillRect(x, y, width, height);
+  ctx.fillStyle = "#7A5B3E";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "600 " + Math.max(10, Math.round(width * 0.042)) + "px \"Noto Serif Sinhala\", Georgia, serif";
+  ctx.fillText("ලස්සන template එක සකසමින්...", x + width / 2, y + height / 2);
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------------ */
+/* Free image generation (optional header painting)                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Ask the free, keyless image API for a Buddhist header painting described
+ * from the reference photos. Never throws: a failure keeps the painted header.
+ */
+async function refreshGeneratedBackground({ force = false } = {}) {
+  if (!state.refs.primary && !state.refs.secondary) return null;
+  if (state.generating) return state.generating;
+  if (!force && state.generated && state.generated.signature === generatedSignature()) {
+    return state.generated.image;
+  }
+  state.generating = (async () => {
+    try {
+      const signature = generatedSignature();
+      const analyses = [];
+      for (const slot of ["primary", "secondary"]) {
+        const ref = state.refs[slot];
+        if (ref) analyses.push(await analyzeReference(ref.image));
+      }
+      const scene = buildScene(analyses);
+      const image = await generateBackground({
+        scene,
+        style: state.styleVariant,
+        width: 1600,
+        height: 384
+      });
+      if (!image) {
+        // Keep an earlier painting that still matches what is on screen.
+        if (state.generated && state.generated.signature !== signature) state.generated = null;
+        return null;
+      }
+      state.generated = { image, signature, at: Date.now(), scene };
+      return image;
+    } catch (error) {
+      return null;
+    } finally {
+      state.generating = null;
+    }
+  })();
+  return state.generating;
+}
+
+function generatedSignature() {
+  return [
+    state.titleVariant,
+    state.styleVariant,
+    currentTopic(),
+    REF_SLOTS.filter((slot) => state.refs[slot]).join(",")
+  ].join("|");
+}
+
+function setGenerateBusy(on) {
+  $("generateBtn").disabled = Boolean(on) || state.busy;
+  $("generateBtn").classList.toggle("is-working", Boolean(on));
+  $("generateBtnText").textContent = on ? "Template එක සකසමින්..." : "පුණ්‍යානුමෝදනා පත සාදන්න";
+  document.body.classList.toggle("is-generating", Boolean(on));
 }
 
 function updateRegionOverlay() {
@@ -819,83 +1157,6 @@ function updateTemplateMeta() {
   const name = state.isCustom ? "ඔබගේ template එක" : "සාමාන්‍ය පෝස්ටරය";
   $("templateName").textContent = name;
   $("templateSize").textContent = state.templateCanvas.width + " × " + state.templateCanvas.height + " px";
-}
-
-async function onDonorPhotoPicked(event) {
-  const input = event.target;
-  const file = input.files && input.files[0];
-  if (!file) return;
-  if (file.type && !file.type.startsWith("image/")) {
-    showToast("කරුණාකර රූප ගොනුවක් තෝරන්න.");
-    input.value = "";
-    return;
-  }
-  setBusy(true, "ඡායාරූපය සකසමින්...");
-  try {
-    const photo = await imageFromFile(file);
-    setBusy(false);
-    openCropFor(photo);
-  } catch (error) {
-    showToast(error.message || "ඡායාරූපය කියවිය නොහැක.");
-  } finally {
-    input.value = "";
-    setBusy(false);
-  }
-}
-
-function photoCropAspect() {
-  if (!state.templateCanvas) return 1;
-  const region = normalizeRegion(state.region || DEFAULT_REGION);
-  const width = (region.right - region.left) * state.templateCanvas.width * 0.44;
-  const height = (region.bottom - region.top) * state.templateCanvas.height;
-  if (!width || !height) return 1;
-  return Math.max(0.55, Math.min(1.9, width / height));
-}
-
-function openCropFor(source) {
-  try {
-    openPhotoCropper(source, photoCropAspect(), async (cropped) => {
-      if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
-      state.photo = cropped;
-      state.photoSource = source;
-      state.photoUrl = "";
-      try {
-        const blob = await canvasToBlob(cropped, "image/jpeg", 0.9);
-        state.photoUrl = URL.createObjectURL(blob);
-        $("photoPreviewImg").src = state.photoUrl;
-      } catch (error) {
-        state.photoUrl = cropped.toDataURL("image/jpeg", 0.9);
-        $("photoPreviewImg").src = state.photoUrl;
-      }
-      $("photoPreview").hidden = false;
-      $("removePhotoBtn").hidden = false;
-      $("recropPhotoBtn").hidden = false;
-      showToast("ඡායාරූපය සකසන ලදී.");
-    });
-  } catch (error) {
-    showToast(error.message || "ඡායාරූපය කියවිය නොහැක.");
-  }
-}
-
-function recropDonorPhoto() {
-  if (!state.photoSource) {
-    $("donorPhotoInput").click();
-    return;
-  }
-  openCropFor(state.photoSource);
-}
-
-function clearDonorPhoto() {
-  state.photo = null;
-  state.photoSource = null;
-  if (state.photoUrl && state.photoUrl.startsWith("blob:")) {
-    URL.revokeObjectURL(state.photoUrl);
-  }
-  state.photoUrl = "";
-  $("photoPreviewImg").removeAttribute("src");
-  $("photoPreview").hidden = true;
-  $("removePhotoBtn").hidden = true;
-  $("recropPhotoBtn").hidden = true;
 }
 
 async function onTemplatePicked(event) {
@@ -919,7 +1180,7 @@ async function onTemplatePicked(event) {
     state.isCustom = true;
     state.region = detected;
     writeRegion(detected);
-    renderTemplatePreview();
+    await renderTemplatePreview();
     showToast(saved
       ? "Template එක සුරකින ලදී. පෙළ ස්ථානය අවශ්‍ය නම් සකසන්න."
       : "Template එක මෙම session එකේ පමණි; browser storage අවහිරයි.");
@@ -1052,7 +1313,7 @@ function setFieldError(inputId, errorId, message) {
 }
 
 function clearFieldErrors() {
-  for (const pair of [["donorName", "nameError"], ["donation", "donationError"]]) {
+  for (const pair of [["donorName", "nameError"], ["donation", "donationError"], ["eventTopic", "topicError"]]) {
     const input = $(pair[0]);
     const error = $(pair[1]);
     if (input) input.removeAttribute("aria-invalid");
@@ -1061,6 +1322,8 @@ function clearFieldErrors() {
       error.textContent = "";
     }
   }
+  $("refsCard").classList.remove("has-error");
+  $("refError").hidden = true;
   $("generateError").hidden = true;
   $("generateError").textContent = "";
 }
@@ -1074,6 +1337,9 @@ function showGenerateError(message) {
 async function onGenerate(event) {
   event.preventDefault();
   clearFieldErrors();
+  $("topicError").hidden = true;
+  $("refError").hidden = true;
+  const topic = currentTopic();
   const name = $("donorName").value.trim();
   const donation = $("donation").value.trim();
   const gender = document.querySelector("input[name=gender]:checked");
@@ -1082,6 +1348,17 @@ async function onGenerate(event) {
   const child = age ? age.value === "child" : false;
   const manual = $("manualParagraph").value.trim();
   let valid = true;
+  if (!topic) {
+    setFieldError("eventTopic", "topicError", "පින්කම හෝ ඉදිකිරීමේ මාතෘකාව ඇතුළත් කරන්න.");
+    $("eventTopic").setAttribute("aria-invalid", "true");
+    valid = false;
+  }
+  if (!state.refs.primary) {
+    $("refError").textContent = "පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපයක් (2 වැනි කොටුව) අවශ්‍යයි.";
+    $("refError").hidden = false;
+    $("refsCard").classList.add("has-error");
+    valid = false;
+  }
   if (!name) {
     setFieldError("donorName", "nameError", "දායකයාගේ නම ඇතුළත් කරන්න.");
     valid = false;
@@ -1095,27 +1372,60 @@ async function onGenerate(event) {
     valid = false;
   }
   if (!valid) {
-    const target = !name ? $("donorName") : !donation ? $("donation") : $("genderMale");
-    target.focus();
+    const target = !topic ? $("eventTopic")
+      : !state.refs.primary ? $("refsCard")
+      : !name ? $("donorName")
+      : !donation ? $("donation")
+      : $("genderMale");
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const focusTarget = !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
+    if (focusTarget && focusTarget.focus) focusTarget.focus({ preventScroll: true });
     return;
   }
+  await proceedGenerate({ topic, name, donation, female, child, manual });
+}
+
+/**
+ * The free image API is asked for a header painting before the poster is
+ * composed. It is a bonus: when offline or rate limited the painted header is
+ * used and the poster still renders.
+ */
+async function proceedGenerate(fields) {
   if (!canGenerate()) {
     showGenerateError("නොමිලේ පත් " + FREE_GENERATION_LIMIT + " අවසන්. දිගටම පත් සෑදීමට ඇප් එක සක්‍රීය කරන්න.");
     refreshUsageUi();
     return;
   }
-  if (!state.templateCanvas) await loadTemplate();
+  if (!state.generated || state.generated.signature !== generatedSignature() || state.generating) {
+    setBusy(true, "ලස්සන template එක සකසමින්...");
+    $("templateStage").classList.add("is-generating");
+    try {
+      await refreshGeneratedBackground();
+      await renderTemplatePreview();
+    } finally {
+      setBusy(false);
+      $("templateStage").classList.remove("is-generating");
+    }
+  }
   if (!state.templateCanvas) {
     showGenerateError("Template එක load කළ නොහැක. නැවත උත්සාහ කරන්න.");
     return;
   }
+  await renderPoster(fields);
+}
 
+async function renderPoster({ topic, name, donation, female, child, manual }) {
   setBusy(true, "පුණ්‍යානුමෝදනා පත සකසමින්...");
   try {
     await ensureFont();
     await nextPaint();
     const text = buildReceiptText({ name, donation, female, child, manualParagraph: manual });
-    const rendered = renderReceipt(state.templateCanvas, state.region, text, state.photo);
+    // A saved donor portrait is placed on the template beforehand, so keep its
+    // space reserved even when the portrait itself has not loaded yet.
+    const rendered = renderReceipt(state.templateCanvas, state.region, text, null, {
+      header: !state.isCustom,
+      reservePhoto: Boolean(state.refs.donor)
+    });
     state.result = rendered;
     state.donor = { name, female, child };
     state.pngBlob = null;
@@ -1132,7 +1442,9 @@ async function onGenerate(event) {
       rendered.layout.size + "px · " + (rendered.color === "#4A2110" ? "තද පෙළ" : "ලා පෙළ");
     setBusy(false);
     $("resultView").scrollIntoView({ behavior: "smooth", block: "start" });
-    showToast("පත සාදන ලදී. PNG, PDF හෝ share භාවිත කරන්න.");
+    showToast(state.generated
+      ? "පත සාදන ලදී. PNG, PDF හෝ share භාවිත කරන්න."
+      : "පත සාදන ලදී (අන්තර්ජාල රූපය නොමැතිව).");
     recordGeneration();
     refreshUsageUi();
     preparePng(rendered, version);
@@ -1591,3 +1903,5 @@ function showInstallGuide() {
     });
   }
 }
+
+
