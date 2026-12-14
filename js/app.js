@@ -49,7 +49,7 @@ import {
   timestampName
 } from "./render.js";
 import { TITLE_VARIANTS, loadTitleImage, paintPoster, posterAspect } from "./poster.js";
-import { analyzeReference, buildScene, generateBackground } from "./imagegen.js";
+import { analyzeReference, buildScene, generateBackground, THROTTLE_HINT_MS } from "./imagegen.js";
 import { createPdfBlob } from "./pdf.js";
 import {
   PIRITH_LINK_RECT,
@@ -89,6 +89,7 @@ const state = {
   activated: false,
   templateCanvas: null,
   isCustom: false,
+  measuredLayout: null,
   region: readRegion(),
   result: null,
   donor: null,
@@ -788,6 +789,20 @@ function currentTopic() {
   return $("eventTopic").value.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * How much of the placeholder the template's topic heading takes (0-1), so the
+ * blessing text is laid out underneath it rather than over it.
+ */
+function topicRegionRatio() {
+  const layout = state.measuredLayout;
+  if (!layout || state.isCustom) return 0;
+  const place = layout.placeholderBox;
+  const box = layout.topicBox;
+  if (!place || !box || place.height <= 0) return 0;
+  const ratio = (box.y + box.height - place.y + Math.round(10 * layout.scale)) / place.height;
+  return Math.max(0, Math.min(0.9, ratio));
+}
+
 function updateTopicCount() {
   const value = $("eventTopic").value;
   $("topicCount").textContent = value.length + " / 160";
@@ -815,7 +830,7 @@ function onStylePicked(event) {
   // A different style means a different painting; ask again next time.
   if (state.generated && !state.generating) {
     state.generated = null;
-    refreshGeneratedBackground().then(() => renderTemplatePreview());
+    designTemplate({ force: true });
   }
 }
 
@@ -897,11 +912,46 @@ async function onReferencePicked(event) {
     setBusy(false);
     await renderTemplatePreview();
     showToast("ඡායාරූපය එක් කරන ලදී.");
+    // The photos define the template, so ask the free image API for it now.
+    if (state.refs.primary) designTemplate();
   } catch (error) {
     showToast(error.message || "ඡායාරූපය කියවිය නොහැක.");
   } finally {
     input.value = "";
     setBusy(false);
+  }
+}
+
+/**
+ * Design the template with the free image API from the reference photos, then
+ * redraw the sheet with it. Silent: a failure keeps the local painted template.
+ * The public API throttles bursts, so a throttled attempt is retried once after
+ * a pause before the local template is kept.
+ */
+async function designTemplate({ force = false } = {}) {
+  if (!state.refs.primary) return null;
+  if (state.generating) return state.generating;
+  const stage = $("templateStage");
+  stage.classList.add("is-generating");
+  try {
+    let image = await refreshGeneratedBackground({ force });
+    if (!image && navigator.onLine !== false && state.refs.primary) {
+      stage.dataset.status = "throttled";
+      await new Promise((resolve) => window.setTimeout(resolve, THROTTLE_HINT_MS));
+      if (!state.generated) image = await refreshGeneratedBackground({ force: true });
+    }
+    if (image) {
+      await renderTemplatePreview();
+      showToast("ඡායාරූපවලට ගැලපෙන template එක සකසන ලදී.");
+    } else if (navigator.onLine === false) {
+      showToast("අන්තර්ජාලය නොමැතිව දේශීය template එක භාවිත වේ.");
+    } else {
+      showToast("AI template එක ලැබුණේ නැත. දේශීය template එක භාවිත වේ.");
+    }
+    return image;
+  } finally {
+    delete stage.dataset.status;
+    stage.classList.remove("is-generating");
   }
 }
 
@@ -1032,6 +1082,7 @@ async function renderTemplatePreview() {
       state.templateCanvas = painted.canvas;
       state.region = painted.region;
       state.measured = painted.measured;
+      state.measuredLayout = painted.layout;
       drawPreviewCanvas(canvas, painted.canvas);
       if (state.generating) paintGeneratingBadge(canvas, painted.layout);
       updateRegionOverlay();
@@ -1103,12 +1154,12 @@ async function refreshGeneratedBackground({ force = false } = {}) {
         const ref = state.refs[slot];
         if (ref) analyses.push(await analyzeReference(ref.image));
       }
-      const scene = buildScene(analyses);
+      const scene = buildScene(analyses, { full: false });
       const image = await generateBackground({
         scene,
         style: state.styleVariant,
-        width: 1600,
-        height: 384
+        width: 1536,
+        height: 512
       });
       if (!image) {
         // Keep an earlier painting that still matches what is on screen.
@@ -1424,7 +1475,10 @@ async function renderPoster({ topic, name, donation, female, child, manual }) {
     // space reserved even when the portrait itself has not loaded yet.
     const rendered = renderReceipt(state.templateCanvas, state.region, text, null, {
       header: !state.isCustom,
-      reservePhoto: Boolean(state.refs.donor)
+      reservePhoto: Boolean(state.refs.donor),
+      // The topic heading lives at the top of the placeholder; the blessing
+      // starts underneath it.
+      topicTopRatio: topicRegionRatio()
     });
     state.result = rendered;
     state.donor = { name, female, child };

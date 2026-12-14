@@ -515,7 +515,7 @@ function findDonorStamp(ctx, box, canvasHeight) {
   return hits > 30;
 }
 
-function renderHeadered(templateCanvas, normalizedRegion, text, { maxHeightRatio = 0.62, reservePhoto = false } = {}) {
+function renderHeadered(templateCanvas, normalizedRegion, text, { maxHeightRatio = 0.62, reservePhoto = false, topicTopRatio = 0 } = {}) {
   const region = normalizeRegion(normalizedRegion);
   const output = document.createElement("canvas");
   output.width = templateCanvas.width;
@@ -524,27 +524,49 @@ function renderHeadered(templateCanvas, normalizedRegion, text, { maxHeightRatio
   ctx.drawImage(templateCanvas, 0, 0);
   const padX = Math.round(output.width * 0.026);
   const padTop = Math.round(output.height * 0.03);
+  const regionTop = region.top * output.height;
+  const regionHeight = (region.bottom - region.top) * output.height;
   const box = {
     x: region.left * output.width + padX,
-    y: region.top * output.height + padTop,
+    y: regionTop + padTop,
     width: (region.right - region.left) * output.width - padX * 2,
-    height: (region.bottom - region.top) * output.height - padTop * 2
+    height: regionHeight - padTop * 2
   };
   if (box.width < 80 || box.height < 80) throw new TextFitError("පෙළ ස්ථානය කුඩා වැඩියි");
   const color = averageLuminance(ctx, box) > 145 ? TEXT_DARK : TEXT_LIGHT;
   // With the donor portrait in place (medallion detected) the blessing keeps to
   // the upper part so the portrait stays visible; on an empty placeholder the
-  // paragraph may use the whole box.
+  // paragraph may use most of the box.
   const stamped = reservePhoto || findDonorStamp(ctx, box, output.height);
+  // The topic heading (painted by the template) occupies the top of the
+  // placeholder, so the blessing starts below it and grows downwards.
+  const heading = Math.round(regionHeight * Math.max(0, Math.min(0.9, topicTopRatio)));
   const textBox = {
     x: box.x,
-    y: box.y,
+    y: box.y + heading,
     width: box.width,
-    height: box.height * (stamped ? maxHeightRatio : 0.84)
+    height: (box.height - heading) * (stamped ? maxHeightRatio : 0.84)
   };
   const layout = fitText(ctx, text, textBox);
-  drawAlignedText(ctx, textBox, layout, color, "center");
+  drawAnchoredText(ctx, textBox, layout, color, "center");
   return { canvas: output, layout, box: textBox, color };
+}
+
+/** Top-anchored lines: the paragraph starts just under the subject heading. */
+function drawAnchoredText(ctx, box, layout, color, textAlign) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.textAlign = textAlign;
+  ctx.textBaseline = "alphabetic";
+  const leading = (layout.lineHeight - layout.ascent - layout.descent) / 2;
+  let baseline = box.y + leading + layout.ascent;
+  const anchorX = textAlign === "left" ? box.x : box.x + box.width / 2;
+  ctx.font = fontString(layout.size);
+  for (const line of layout.lines) {
+    if (line) ctx.fillText(line, anchorX, baseline);
+    baseline += layout.lineHeight;
+  }
+  ctx.restore();
 }
 
 export function renderReceipt(templateCanvas, normalizedRegion, text, photo = null, options = null) {

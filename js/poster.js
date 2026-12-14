@@ -1,20 +1,27 @@
 /**
- * Built-in Buddhist-vibe poster generator.
+ * Buddhist-vibe template generator.
  *
- * Everything is painted locally on a canvas: a decorated frame, a watercolour
- * sky header (stupa, bodhi leaves, prayer flags), the "පුණ්‍යානුමෝදනා!" title
- * (assets/title1-3.png), the event topic, the reference photos and a pale
- * placeholder. The blessing text is fitted inside that placeholder later by
- * render.js, exactly like a custom template.
+ * The template itself is designed by a free image-generation API (imagegen.js):
+ * a Buddhist painting made from the reference photos. This module lays that
+ * painting out as the hero of the sheet - with the reference photos composed
+ * into it - and then draws the parts that must stay faithful and crisp:
+ * the "පුණ්‍යානුමෝදනා!" title (assets/title1-3.png) right above an empty
+ * placeholder, the event topic inside the top of that placeholder, and the
+ * donor portrait as an integrated medallion.
  *
- * Layout is a single static column so the placeholder is always recognised:
- *   header (sky + stupa) -> title -> topic band -> photo banner (full width)
- *   -> placeholder (+ side photo flag and donor medallion beside it) -> footer
+ * Layout (top to bottom):
+ *   hero painting (+ reference photos + soft paper fade)
+ *   -> title artwork (above the placeholder, as asked)
+ *   -> placeholder [ topic (centred) / blessing text ]
+ *   -> footer
  *
- * Photo slots (at most two of the references show on the poster):
- *   side    - first reference photo
- *   banner  - second reference photo
- *   donor   - small circular medallion of the donor photo (reference #1)
+ * Without a generated painting (offline / rate limited) the very same layout is
+ * painted locally, so the app still works and produces the same poster.
+ *
+ * Photo slots:
+ *   banner  - primary reference, the main photo in the painting
+ *   side    - secondary reference, an inset card in the painting
+ *   donor   - circular medallion of the donor photo (reference #1)
  */
 
 import { FINAL_WIDTH, ensureFont, loadImage } from "./render.js";
@@ -28,6 +35,8 @@ const PAPER_WARM = "#FFF6E4";
 
 const FONT_STACK = '"Noto Serif Sinhala", "Noto Sans Sinhala", "Iskoola Pota", Georgia, serif';
 const ASPECT = 0.8;
+/** Aspect ratio of every title artwork in assets (1331 x 319). */
+const TITLE_ASPECT = 319 / 1331;
 const TOPIC_FONT_PX = 47;
 const TOPIC_LINE_FACTOR = 1.36;
 const TOPIC_MAX_LINES = 2;
@@ -390,33 +399,62 @@ function drawFittedImage(ctx, image, x, y, width, height, fit = "cover", bias = 
   ctx.drawImage(image, sx, sy, sw, sh, x, y, width, height);
 }
 
+/**
+ * A reference photo framed like a pressed keepsake in the painting: a cream mat
+ * with a gold rule, lotus wheels in the corners and a soft shadow underneath.
+ */
 function drawFramedPhoto(ctx, image, box, { radius = 16, line = 3, fit = "cover" } = {}) {
   const x = Math.round(box.x);
   const y = Math.round(box.y);
   const width = Math.max(1, Math.round(box.width));
   const height = Math.max(1, Math.round(box.height));
+  const s = Math.max(0.5, Math.min(width, height) / 300);
+
+  // Drop shadow + mat.
   ctx.save();
   roundRectPath(ctx, x, y, width, height, radius);
+  ctx.shadowColor = "rgba(40, 20, 6, 0.3)";
+  ctx.shadowBlur = 22 * s;
+  ctx.shadowOffsetY = 7 * s;
+  ctx.fillStyle = PAPER;
+  ctx.fill();
+  ctx.restore();
+  const mat = ctx.createLinearGradient(x, y, x + width, y + height);
+  mat.addColorStop(0, "#FFFDF6");
+  mat.addColorStop(1, "#F5E6C9");
+  ctx.fillStyle = mat;
+  roundRectPath(ctx, x, y, width, height, radius);
+  ctx.fill();
+
+  // The photo itself, inset by the mat.
+  const inset = Math.max(6, Math.round(Math.min(width, height) * 0.035));
+  const inner = { x: x + inset, y: y + inset, width: width - inset * 2, height: height - inset * 2 };
+  ctx.save();
+  roundRectPath(ctx, inner.x, inner.y, inner.width, inner.height, Math.max(2, radius - inset / 2));
   ctx.clip();
-  const gradient = ctx.createLinearGradient(x, y, x + width, y + height);
-  gradient.addColorStop(0, "#F9EED8");
-  gradient.addColorStop(1, "#EAD4AE");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(x, y, width, height);
+  ctx.fillStyle = "#EBD9B6";
+  ctx.fillRect(inner.x, inner.y, inner.width, inner.height);
   if (image) {
-    drawFittedImage(ctx, image, x, y, width, height, fit);
+    drawFittedImage(ctx, image, inner.x, inner.y, inner.width, inner.height, fit);
   } else {
-    drawWheel(ctx, x + width / 2, y + height / 2, Math.min(width, height) * 0.16, "rgba(181, 134, 26, 0.55)", Math.max(1.5, height * 0.006));
+    drawWheel(ctx, inner.x + inner.width / 2, inner.y + inner.height / 2, Math.min(inner.width, inner.height) * 0.16, "rgba(181, 134, 26, 0.55)", Math.max(1.5, height * 0.006));
   }
   ctx.restore();
-  roundRectPath(ctx, x + line / 2, y + line / 2, width - line, height - line, radius);
+
+  // Double gold rule.
+  roundRectPath(ctx, inner.x - 0.5 * line, inner.y - 0.5 * line, inner.width + line, inner.height + line, Math.max(2, radius - inset / 2 + 2));
   ctx.strokeStyle = GOLD;
   ctx.lineWidth = line;
   ctx.stroke();
-  roundRectPath(ctx, x + line + 2, y + line + 2, width - line * 2 - 4, height - line * 2 - 4, Math.max(0, radius - 3));
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
-  ctx.lineWidth = 1.5;
+  roundRectPath(ctx, x + line / 2, y + line / 2, width - line, height - line, radius);
+  ctx.strokeStyle = "rgba(181, 134, 26, 0.75)";
+  ctx.lineWidth = Math.max(1, line * 0.6);
   ctx.stroke();
+
+  // Corner wheels.
+  const r = Math.max(4, 9 * s);
+  drawWheel(ctx, x + inset + r + 4 * s, y + inset + r + 4 * s, r, GOLD_DEEP, Math.max(1, 1.2 * s));
+  drawWheel(ctx, x + width - inset - r - 4 * s, y + inset + r + 4 * s, r, GOLD_DEEP, Math.max(1, 1.2 * s));
 }
 
 function drawDonorMedallion(ctx, photo, box) {
@@ -581,20 +619,25 @@ function paintSkyArt(ctx, width, height, scale) {
   drawBodhiLeaf(ctx, width * 0.895, height * 0.32, height * 0.28, 2.4, "#B7DE96", "#3E9B60", "rgba(12, 60, 40, 0.5)");
 }
 
-/** One of the three "පුණ්‍යානුමෝදනා!" designs, centred on the header/paper seam. */
-function paintTitle(ctx, titleImage, width, headerHeight) {
-  const titleW = width * 0.80;
+/**
+ * The chosen "පුණ්‍යානුමෝදනා!" artwork, sized to the layout's title box: the
+ * width fits the box and the height follows the artwork's own ratio, so every
+ * variant keeps its proportions and stays centred above the placeholder.
+ */
+function paintTitle(ctx, titleImage, layout) {
+  const box = layout.titleBox;
   const ratio = (titleImage.naturalHeight || titleImage.height) / (titleImage.naturalWidth || titleImage.width);
-  const titleH = titleW * ratio;
-  const titleX = (width - titleW) / 2;
-  const titleY = headerHeight - titleH / 2.1;
+  const width = Math.min(box.width, box.height / ratio);
+  const height = width * ratio;
+  const x = box.x + (box.width - width) / 2;
+  const y = box.y + (box.height - height) / 2;
   ctx.save();
-  ctx.shadowColor = "rgba(20, 6, 4, 0.45)";
-  ctx.shadowBlur = width * 0.014;
-  ctx.shadowOffsetY = width * 0.005;
-  ctx.drawImage(titleImage, titleX, titleY, titleW, titleH);
+  ctx.shadowColor = "rgba(20, 6, 4, 0.35)";
+  ctx.shadowBlur = layout.width * 0.009;
+  ctx.shadowOffsetY = layout.width * 0.003;
+  ctx.drawImage(titleImage, x, y, width, height);
   ctx.restore();
-  return { x: titleX, y: titleY, width: titleW, height: titleH };
+  return { x, y, width, height };
 }
 
 /* ------------------------------------------------------------------ */
@@ -610,55 +653,71 @@ export function computeLayout(width, { topic, measured }) {
   const height = Math.round(width / ASPECT);
   const s = width / 1200;
   const margin = Math.round(10 * s);
-  const header = Math.round(226 * s);
-  const paper = { left: margin, top: header - Math.round(28 * s), width: width - margin * 2 };
+  // The hero strip is the template: the AI-generated Buddhist painting, with the
+  // reference photos laid into it. The title comes right below it, directly
+  // above the placeholder (as asked), and the blessing lives in the placeholder.
+  const heroHeight = Math.round(470 * s);
+  const hero = { x: 0, y: 0, width, height: heroHeight };
+  const paper = { left: margin, top: heroHeight - Math.round(18 * s), width: width - margin * 2 };
   const inner = { left: Math.round(54 * s), right: width - Math.round(54 * s) };
-  // The title medallion sits across the top of the paper; its lower edge slopes
-  // away from the corners, so the strip beside it takes the topic while the
-  // main column (banner + placeholder) starts left of that strip.
-  const contentTop = header + Math.round(95 * s);
-  // The strip between the content area and the footer rule is empty, so the
-  // placeholder runs almost down to the footer: the full blessing needs every
-  // line it can get inside the frame.
-  const contentBottom = height - Math.round(60 * s);
-  const gapY = Math.round(18 * s);
 
-  const sideWidth = Math.round(262 * s);
-  const sideX = inner.right - sideWidth;
+  // Title artwork sits between the hero and the placeholder, centred.
+  const titleWidth = Math.round(width * 0.62);
+  const titleRatio = TITLE_ASPECT;
+  const titleHeight = titleWidth * titleRatio;
+  const titleY = heroHeight + Math.round(16 * s);
+  const titleBox = { x: Math.round((width - titleWidth) / 2), y: titleY, width: titleWidth, height: titleHeight };
 
-  // Topic band: tucked under the right end of the medallion (whose rounded
-  // corner leaves that strip free) and running to the paper edge.
-  const topicWidth = Math.round(400 * s);
-  const topicX = inner.right - topicWidth;
-  // Below the medallion's lower edge, which reaches ~header + 160 at the strip.
-  const topicTop = contentTop + Math.round(34 * s);
+  // Placeholder: one clean, empty frame under the title. The topic is drawn
+  // inside its top and the blessing text goes below the topic.
+  const placeholderTop = Math.round(titleY + titleHeight + 10 * s);
+  const contentBottom = height - Math.round(78 * s);
+  const placeWidth = inner.right - inner.left;
+  const placeholderBox = {
+    x: inner.left,
+    y: placeholderTop,
+    width: placeWidth,
+    height: contentBottom - placeholderTop
+  };
+
   let topicBox = null;
   if (topic) {
     const topicSize = measured ? measured.size : TOPIC_FONT_PX;
     const topicLines = measured ? measured.lines.length : 1;
-    const bandHeight = Math.round(topicSize * s * 1.2 + (topicLines - 1) * topicSize * s * TOPIC_LINE_FACTOR + 32 * s);
-    topicBox = { x: topicX, y: topicTop, width: topicWidth, height: bandHeight };
+    const bandHeight = Math.round(topicSize * s * 1.2 + (topicLines - 1) * topicSize * s * TOPIC_LINE_FACTOR + 34 * s);
+    const top = placeholderTop + Math.round(26 * s);
+    topicBox = {
+      x: placeholderBox.x + Math.round(28 * s),
+      y: top,
+      width: placeWidth - Math.round(56 * s),
+      height: bandHeight
+    };
   }
 
-  const bannerHeight = Math.round(150 * s);
-  const cursor = contentTop + bannerHeight + gapY;
-
-  // Main column: everything left of the topic band, with a clear gap.
-  const mainRight = topicX - Math.round(24 * s);
-  const bannerBox = { x: inner.left, y: contentTop, width: mainRight - inner.left, height: bannerHeight };
-  const placeholderBox = { x: inner.left, y: cursor, width: mainRight - inner.left, height: contentBottom - cursor };
-  const sideBox = { x: sideX, y: contentTop, width: sideWidth, height: contentBottom - contentTop };
-  const donorRadius = Math.round(58 * s);
+  // Reference photos live inside the hero: the wide one as the main painting and
+  // the other as an inset card.
+  const bannerBox = { x: Math.round(width * 0.06), y: Math.round(34 * s), width: Math.round(width * 0.56), height: Math.round(heroHeight - 68 * s) };
+  const sideWidth = Math.round(width * 0.30);
+  const sideBox = {
+    x: width - sideWidth - Math.round(width * 0.05),
+    y: Math.round(heroHeight * 0.34),
+    width: sideWidth,
+    height: Math.round(heroHeight * 0.5)
+  };
+  // The donor medallion is part of the template artwork (bottom-right of the
+  // paper), so the portrait is already integrated and never uploaded separately.
+  const donorRadius = Math.round(62 * s);
   const donorBox = {
-    x: sideX + sideWidth / 2 - donorRadius,
-    y: contentBottom - donorRadius,
+    x: paper.left + paper.width - Math.round(40 * s) - donorRadius * 2,
+    y: contentBottom - donorRadius - Math.round(6 * s),
     width: donorRadius * 2,
     height: donorRadius * 2
   };
 
   return {
-    width, height, scale: s, margin, header, paper, inner, contentTop, contentBottom,
-    topicBox, bannerBox, placeholderBox, sideBox, donorBox,
+    width, height, scale: s, margin, heroHeight, hero, paper, inner,
+    titleBox, topicBox, placeholderBox, bannerBox, sideBox, donorBox,
+    contentBottom,
     region: {
       left: placeholderBox.x / width,
       top: placeholderBox.y / height,
@@ -669,48 +728,47 @@ export function computeLayout(width, { topic, measured }) {
 }
 
 function layoutFor(width, topic) {
-  // The topic is set in the narrow strip beside the title medallion, so its
-  // font shrinks until the words fit inside that strip.
-  const bandWidth = Math.round(330 * width / 1200);
-  const measured = measureTopic(document.createElement("canvas").getContext("2d"), topic || "", bandWidth, 28);
+  // The topic sits inside the top of the placeholder, so it is measured for the
+  // placeholder width and shrinks until it fits a line or two.
+  const bandWidth = Math.round(990 * width / 1200);
+  const measured = measureTopic(document.createElement("canvas").getContext("2d"), topic || "", bandWidth, 33);
   return { layout: computeLayout(width, { topic, measured }), measured };
 }
 
+/** Warm paper under everything; the hero painting is laid over its top. */
 function paintBackground(ctx, layout) {
-  const { width, height, margin, paper, scale } = layout;
-  ctx.fillStyle = PAPER;
+  const { width, height, paper, scale } = layout;
+  ctx.fillStyle = PAPER_WARM;
   ctx.fillRect(0, 0, width, height);
-  roundRectPath(ctx, paper.left, paper.top, paper.width, height - paper.top - margin, 14 * scale);
+  roundRectPath(ctx, paper.left, paper.top, paper.width, height - paper.top - layout.margin, 14 * scale);
   ctx.save();
   ctx.clip();
   const paperFill = ctx.createLinearGradient(0, paper.top, 0, height);
   paperFill.addColorStop(0, PAPER);
+  paperFill.addColorStop(0.55, PAPER);
   paperFill.addColorStop(1, PAPER_WARM);
   ctx.fillStyle = paperFill;
-  ctx.fillRect(paper.left, paper.top, paper.width, height - paper.top - margin);
-  const vignette = ctx.createRadialGradient(width / 2, height * 0.55, width * 0.12, width / 2, height * 0.55, width * 0.8);
-  vignette.addColorStop(0, "rgba(255, 255, 255, 0)");
-  vignette.addColorStop(1, "rgba(214, 176, 110, 0.2)");
-  ctx.fillStyle = vignette;
-  ctx.fillRect(paper.left, paper.top, paper.width, height - paper.top - margin);
+  ctx.fillRect(paper.left, paper.top, paper.width, height - paper.top - layout.margin);
   ctx.restore();
+}
 
-  // Double gold rule around the paper.
-  roundRectPath(ctx, paper.left, paper.top, paper.width, height - paper.top - margin, 14 * scale);
+/** Gold double rule and lotus-bud corners: the sheet's own frame. */
+function paintFrame(ctx, layout) {
+  const { height, paper, scale } = layout;
+  roundRectPath(ctx, paper.left, paper.top, paper.width, height - paper.top - layout.margin, 14 * scale);
   ctx.strokeStyle = GOLD;
   ctx.lineWidth = 4 * scale;
   ctx.stroke();
-  roundRectPath(ctx, paper.left + 6 * scale, paper.top + 6 * scale, paper.width - 12 * scale, height - paper.top - margin - 12 * scale, 10 * scale);
+  roundRectPath(ctx, paper.left + 6 * scale, paper.top + 6 * scale, paper.width - 12 * scale, height - paper.top - layout.margin - 12 * scale, 10 * scale);
   ctx.strokeStyle = "rgba(181, 134, 26, 0.45)";
   ctx.lineWidth = 1.5 * scale;
   ctx.stroke();
 
-  // Lotus-bud corner flourishes.
   const corners = [
     [paper.left + 22 * scale, paper.top + 22 * scale, 1, 1],
     [paper.left + paper.width - 22 * scale, paper.top + 22 * scale, -1, 1],
-    [paper.left + 22 * scale, height - margin - 22 * scale, 1, -1],
-    [paper.left + paper.width - 22 * scale, height - margin - 22 * scale, -1, -1]
+    [paper.left + 22 * scale, height - layout.margin - 22 * scale, 1, -1],
+    [paper.left + paper.width - 22 * scale, height - layout.margin - 22 * scale, -1, -1]
   ];
   for (const [cx, cy, sx, sy] of corners) {
     ctx.save();
@@ -721,37 +779,87 @@ function paintBackground(ctx, layout) {
   }
 }
 
+/**
+ * The hero: the template's painting. The generated Buddhist scene fills the
+ * strip, the reference photos are composed into it (crisp, as uploaded) and its
+ * bottom melts into the parchment so the title below reads cleanly.
+ */
+function paintHero(ctx, layout, background) {
+  const { width, heroHeight, scale: s } = layout;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, width, heroHeight);
+  ctx.clip();
+
+  if (background) {
+    drawFittedImage(ctx, background, 0, 0, width, heroHeight, "cover", 0.5);
+    // A generated painting is usually photographic and busy; a warm wash and a
+    // slight dim keep the reference photos and the title readable over it.
+    ctx.fillStyle = "rgba(255, 246, 228, 0.16)";
+    ctx.fillRect(0, 0, width, heroHeight);
+    const shade = ctx.createLinearGradient(0, 0, 0, heroHeight);
+    shade.addColorStop(0, "rgba(60, 24, 10, 0.14)");
+    shade.addColorStop(0.6, "rgba(60, 24, 10, 0.03)");
+    shade.addColorStop(1, "rgba(60, 24, 10, 0)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, width, heroHeight);
+  } else {
+    // Local fallback: the painted Buddhist scene, so the sheet never looks bare.
+    paintSkyArt(ctx, width, heroHeight, s);
+    // Soften it so the photos and title stay readable.
+    ctx.fillStyle = "rgba(255, 246, 228, 0.28)";
+    ctx.fillRect(0, 0, width, heroHeight);
+  }
+
+  // Melt the painting into the parchment, with a gold hairline as the seam.
+  const fade = Math.round(heroHeight * 0.42);
+  const melt = ctx.createLinearGradient(0, heroHeight - fade, 0, heroHeight);
+  melt.addColorStop(0, "rgba(255, 249, 238, 0)");
+  melt.addColorStop(0.55, "rgba(255, 250, 241, 0.72)");
+  melt.addColorStop(1, "rgba(255, 253, 246, 1)");
+  ctx.fillStyle = melt;
+  ctx.fillRect(0, heroHeight - fade, width, fade);
+
+  // The free image service stamps a small badge in the bottom-right corner of
+  // whatever it returns; the same parchment melt covers it, so the template
+  // stays pure artwork.
+  const corner = ctx.createRadialGradient(
+    width, heroHeight, 0,
+    width, heroHeight, Math.max(width * 0.26, heroHeight * 0.55)
+  );
+  corner.addColorStop(0, "rgba(255, 252, 244, 0.96)");
+  corner.addColorStop(0.55, "rgba(255, 250, 239, 0.72)");
+  corner.addColorStop(1, "rgba(255, 250, 239, 0)");
+  ctx.fillStyle = corner;
+  ctx.fillRect(width * 0.55, heroHeight * 0.4, width * 0.45, heroHeight * 0.6);
+  ctx.restore();
+}
+
+/** Reference photos, framed like pressed keepsakes inside the painting. */
+function paintHeroPhotos(ctx, layout, { bannerPhoto, sidePhoto }) {
+  if (bannerPhoto) {
+    drawFramedPhoto(ctx, bannerPhoto, layout.bannerBox, { radius: 18 * layout.scale, line: 4 * layout.scale });
+  }
+  if (sidePhoto) {
+    drawFramedPhoto(ctx, sidePhoto, layout.sideBox, { radius: 16 * layout.scale, line: 4 * layout.scale });
+  }
+}
+
+/**
+ * The event topic: a centred heading at the top of the placeholder, under the
+ * title. A gold hairline with two wheels separates it from the blessing text,
+ * so the paragraph below still reads as the body of the card.
+ */
 function paintTopic(ctx, layout, topic, measured) {
   const box = layout.topicBox;
   if (!box || !topic) return;
   const s = layout.scale;
-  roundRectPath(ctx, box.x, box.y, box.width, box.height, 14 * s);
-  ctx.save();
-  ctx.shadowColor = "rgba(90, 60, 15, 0.22)";
-  ctx.shadowBlur = 16 * s;
-  ctx.shadowOffsetY = 3 * s;
-  ctx.fillStyle = PAPER;
-  ctx.fill();
-  ctx.restore();
-  const band = ctx.createLinearGradient(box.x, box.y, box.x, box.y + box.height);
-  band.addColorStop(0, "rgba(255, 253, 246, 0.98)");
-  band.addColorStop(1, "rgba(250, 238, 214, 0.94)");
-  ctx.fillStyle = band;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(213, 160, 33, 0.75)";
-  ctx.lineWidth = 1.8 * s;
-  ctx.stroke();
-
   const size = measured.size * s;
   const lineHeight = measured.lineHeight * s;
   const total = measured.lines.length * lineHeight;
-  const startBaseline = box.y + (box.height - total) / 2 + (lineHeight + measured.ascent * s) / 2 - size * 0.12;
-  // Keep clear of the hollow wheels in the corners.
-  const inset = Math.min(box.width * 0.18, 30 * s);
+  const startBaseline = box.y + (box.height + lineHeight) / 2 - size * 0.12;
   const cx = box.x + box.width / 2;
   ctx.save();
-  roundRectPath(ctx, box.x + inset, box.y, box.width - inset * 2, box.height, 8 * s);
-  ctx.clip();
   ctx.font = fontString(size);
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
@@ -759,11 +867,17 @@ function paintTopic(ctx, layout, topic, measured) {
   measured.lines.forEach((line, index) => ctx.fillText(line, cx, startBaseline + index * lineHeight));
   ctx.restore();
 
-  if (box.width > 52 * s) {
-    const cy = box.y + box.height / 2;
-    drawWheel(ctx, box.x + 13 * s, cy, 7 * s, GOLD_DEEP, 1.2 * s);
-    drawWheel(ctx, box.x + box.width - 13 * s, cy, 7 * s, GOLD_DEEP, 1.2 * s);
-  }
+  // Hairline with a lotus wheel on either side, under the heading.
+  const ruleY = box.y + box.height - Math.round(4 * s);
+  const half = Math.round(box.width * 0.26);
+  const rule = ctx.createLinearGradient(cx - half, 0, cx + half, 0);
+  rule.addColorStop(0, "rgba(213, 160, 33, 0)");
+  rule.addColorStop(0.5, "rgba(181, 134, 26, 0.95)");
+  rule.addColorStop(1, "rgba(213, 160, 33, 0)");
+  ctx.fillStyle = rule;
+  ctx.fillRect(cx - half, ruleY, half * 2, 1.8 * s);
+  drawWheel(ctx, cx - half - 14 * s, ruleY + 1 * s, 6.5 * s, GOLD_DEEP, 1.2 * s);
+  drawWheel(ctx, cx + half + 14 * s, ruleY + 1 * s, 6.5 * s, GOLD_DEEP, 1.2 * s);
 }
 
 function paintFooter(ctx, layout, measured, topic) {
@@ -848,7 +962,7 @@ function paintPlaceholder(ctx, layout) {
   ctx.lineWidth = 2.5 * s;
   ctx.stroke();
   ctx.clip();
-  ctx.globalAlpha = 0.09;
+  ctx.globalAlpha = 0.07;
   drawLotus(ctx, box.x + box.width / 2, box.y + box.height + 30 * s, box.width * 0.2);
   ctx.restore();
 
@@ -873,22 +987,8 @@ function paintPlaceholder(ctx, layout) {
 }
 
 /**
- * Region handed to the image generator: sky, stupa, bunting and the title
- * medallion, i.e. everything above the topic band. Only this strip is covered
- * by the generated art, so the title and the frame stay pixel-identical.
- */
-function artGeometry(layout) {
-  const s = layout.scale;
-  const top = layout.paper.top;
-  const bottom = (layout.topicBox ? layout.topicBox.y : layout.bannerBox.y) - 14 * s;
-  const box = { x: layout.paper.left, y: Math.round(top), width: layout.paper.width, height: Math.round(bottom - top) };
-  return { source: { ...box }, target: { ...box } };
-}
-
-/**
- * Poster frame WITHOUT photos: the giant art sent to the image generator. The
- * generator never paints the reference photos itself - they are laid out here
- * so faces stay crisp and faithful.
+ * Poster frame WITHOUT photos: the full sheet with the locally painted hero
+ * and without the reference photos. Used to check the artwork geometry.
  */
 export async function paintPosterArtwork({ titleImage, topic = "" } = {}) {
   await ensureFont();
@@ -900,18 +1000,21 @@ export async function paintPosterArtwork({ titleImage, topic = "" } = {}) {
   canvas.height = layout.height;
   const ctx = canvas.getContext("2d");
   paintBackground(ctx, layout);
-  paintSkyArt(ctx, width, layout.header, layout.scale);
-  paintTopic(ctx, layout, topic, measured);
+  paintHero(ctx, layout);
+  paintFrame(ctx, layout);
+  paintTitle(ctx, title, layout);
   paintFooter(ctx, layout, measured, topic);
   paintPlaceholder(ctx, layout);
+  paintTopic(ctx, layout, topic, measured);
   finishPoster(ctx, layout, title);
-  return { canvas, layout, measured, art: artGeometry(layout) };
+  return { canvas, layout, measured };
 }
 
 /**
- * Full built-in poster. Deterministic and offline. A generated background (if
- * the image API succeeded) covers the sky strip only; everything else - title,
- * topic, photos, placeholder, footer - is drawn here.
+ * Full built-in poster. The template's own painting is used when the image
+ * API produced one (it fills the hero strip); the reference photos are laid
+ * out in that hero and the title, topic, placeholder and footer are drawn on
+ * top, so the text stays crisp and faithful.
  */
 export async function paintPoster({
   topic = "",
@@ -932,36 +1035,29 @@ export async function paintPoster({
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
   paintBackground(ctx, layout);
-  paintSkyArt(ctx, width, layout.header, layout.scale);
-  if (background) {
-    const geo = artGeometry(layout);
-    ctx.save();
-    roundRectPath(ctx, geo.target.x, geo.target.y, geo.target.width, geo.target.height, 10 * layout.scale);
-    ctx.clip();
-    drawFittedImage(ctx, background, geo.target.x, geo.target.y, geo.target.width, geo.target.height, "cover", 0.5);
-    ctx.restore();
-  }
-  paintTitle(ctx, title, width, layout.header);
+  paintHero(ctx, layout, background);
+  paintHeroPhotos(ctx, layout, { bannerPhoto, sidePhoto });
+  paintFrame(ctx, layout);
+  paintTitle(ctx, title, layout);
   paintFooter(ctx, layout, measured, topic);
-
-  if (bannerPhoto) drawFramedPhoto(ctx, bannerPhoto, layout.bannerBox, { radius: 14 * layout.scale, line: 3 * layout.scale });
-  if (sidePhoto) drawFramedPhoto(ctx, sidePhoto, layout.sideBox, { radius: 16 * layout.scale, line: 3 * layout.scale });
-  if (donorPhoto) drawDonorMedallion(ctx, donorPhoto, layout.donorBox);
-
   paintPlaceholder(ctx, layout);
-  // The topic band sits under the title on top of the side photo, then the
-  // title medallion last so nothing can ever cover it.
+  // The topic is the top of the placeholder (as asked), so it is drawn after
+  // the placeholder to be centred inside it; the blessing text below it is
+  // fitted by render.js.
   paintTopic(ctx, layout, topic, measured);
+  // The donor portrait is part of the template and sits above the sheet, so it
+  // is never hidden by the placeholder.
+  if (donorPhoto) drawDonorMedallion(ctx, donorPhoto, layout.donorBox);
   finishPoster(ctx, layout, title);
   return { canvas, layout, region: layout.region, measured };
 }
 
 /**
- * The title medallion is painted last so nothing - topic band, photos or the
- * placeholder - can ever cover it; it keeps its place above the placeholder.
+ * The title is painted last so nothing - topic, photos or the placeholder -
+ * can ever cover it; it keeps its place above the placeholder.
  */
 function finishPoster(ctx, layout, title) {
-  paintTitle(ctx, title, layout.width, layout.header);
+  paintTitle(ctx, title, layout);
 }
 
 export function posterAspect() {

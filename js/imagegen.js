@@ -1,16 +1,15 @@
 /**
  * Optional image-generation step.
  *
- * The template is always composed locally (poster.js), so the app stays fully
- * offline-capable. When the device is online, a free, keyless text-to-image API
- * (Pollinations) is asked for one Buddhist-style header painting; only that
- * strip - sky, stupa, bunting - is replaced. The title artwork, the placeholder
- * and the reference photos are always drawn locally, so the blessing text can
- * always be fitted and faces stay faithful.
+ * The template's hero painting comes from a free, keyless text-to-image API
+ * (Pollinations), described from the reference photos. The app composes the rest
+ * of the sheet locally (poster.js): the title artwork, the empty placeholder,
+ * the topic and the reference photos, so the blessing text can always be fitted
+ * and faces stay faithful.
  *
  * The API is free and public, so it is rate limited (one image per ~45 s per
  * IP) and may be down. Every failure resolves quickly to `null` and the caller
- * silently keeps the painted header.
+ * silently keeps the locally painted template.
  */
 
 import { loadImage } from "./render.js";
@@ -131,7 +130,7 @@ function dominantColors(data) {
     .map((entry) => [Math.round(entry.r / entry.n), Math.round(entry.g / entry.n), Math.round(entry.b / entry.n)]);
 }
 
-/** English scene sentence for the header prompt. */
+/** English scene sentence for the template's hero painting. */
 export function buildScene(analyses, { full = false } = {}) {
   const hints = new Set();
   for (const analysis of analyses) {
@@ -143,16 +142,16 @@ export function buildScene(analyses, { full = false } = {}) {
   const base = subjects.join(", with ");
   const background = full
     ? "the scene continues softly behind a large cream parchment panel, and at the bottom a border of pink lotus flowers and bodhi leaves"
-    : "at the very bottom a soft transition into warm cream parchment paper";
+    : "wide panoramic banner composition; the lower third softens into warm cream parchment paper";
   return base + ", " + background;
 }
 
 export function buildPrompt({ scene, style = "serene" }) {
   return [
-    "Tranquil Buddhist temple illustration for a Sri Lankan merit-donation card.",
+    "Beautiful Buddhist temple artwork for a Sri Lankan merit-donation card template.",
     "Scene: " + scene + ".",
-    "Style: " + (STYLE_PRESETS[style] || STYLE_PRESETS.serene) + ", symmetrical composition, tasteful gold accents, deep maroon and gold palette, warm sunlight, high detail, vertical poster art.",
-    "Absolutely no text, no letters, no words, no numbers, no logo, no watermark, no signature, no border frame, no empty boxes or blank panels.",
+    "Style: " + (STYLE_PRESETS[style] || STYLE_PRESETS.serene) + ", symmetrical composition with the main subject in the middle, tasteful gold accents, deep maroon and gold palette, warm sunlight, rich detail, wide hero banner.",
+    "Absolutely no text, no letters, no words, no numbers, no logo, no watermark, no signature, no border frame, no empty boxes, no blank panels, no mockup.",
     "No people close up."
   ].join(" ");
 }
@@ -199,15 +198,29 @@ function loadWithTimeout(url, timeoutMs) {
   });
 }
 
+/** The API's public throttle lasts about this long; the UI offers a retry after it. */
+export const THROTTLE_HINT_MS = 45000;
+/** A request that fails instantly was throttled, so retrying at once is useless. */
+const RETRY_AFTER_MS = 5000;
+
 /**
- * Ask the free API for one header painting.
- * @returns {Promise<Image|null>} null when offline, rate limited or unavailable.
+ * Ask the free API for the template's hero painting.
+ *
+ * The public endpoint throttles bursts (it answers 402/503 for a while), so one
+ * request is made per attempt and the caller retries later rather than hammering
+ * it. Every failure resolves to `null` - the app then paints the same template
+ * locally, which is why the poster never breaks.
+ *
+ * @returns {Promise<Image|null>} null when offline, throttled or unavailable.
  */
 export async function generateBackground({ scene, style, width, height, signal }) {
+  const started = Date.now();
   if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
   const prompt = buildPrompt({ scene, style });
+  // The service caps free requests at 1024 wide; a 2:1 banner is plenty for the
+  // hero strip and stays sharp once painted at 1600 px.
   const w = Math.max(256, Math.min(1024, Math.round(width / 8) * 8));
-  const h = Math.max(256, Math.min(1024, Math.round(height / 8) * 8));
+  const h = Math.max(256, Math.min(512, Math.round(height / 8) * 8));
   const seed = nextSeed();
   const url = ENDPOINT + encodeURIComponent(prompt) +
     "?width=" + w + "&height=" + h + "&seed=" + seed + "&nologo=true&model=flux&safe=true";
@@ -226,12 +239,16 @@ export async function generateBackground({ scene, style, width, height, signal }
   } catch (error) {
     if (error && error.message === "aborted") return null;
   }
-  // A slow slot (the service can queue) gets one more chance with a longer wait.
-  try {
-    return await abortable(loadWithTimeout(url, SECOND_TIMEOUT_MS));
-  } catch (error) {
-    return null;
+  // A slow slot (the service can queue) gets one more chance; a throttle
+  // (402/503) means the caller should simply try again later.
+  if (Date.now() - started < RETRY_AFTER_MS) {
+    try {
+      return await abortable(loadWithTimeout(url, SECOND_TIMEOUT_MS));
+    } catch (error) {
+      return null;
+    }
   }
+  return null;
 }
 
 /** Load the generated image from a data/object URL (used after caching). */
