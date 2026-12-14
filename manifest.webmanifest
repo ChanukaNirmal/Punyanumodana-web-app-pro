@@ -1,0 +1,30 @@
+{
+  "id": "./",
+  "name": "පුණ්‍යානුමෝදනා පත",
+  "short_name": "පුණ්‍යානුමෝදනා",
+  "description": "ඔෆ්ලයින් පුණ්‍යානුමෝදනා පත් සාදන්න. Template එකක් තෝරා, දායකයාගේ නම හා දායකත්වය ලියා, PNG හෝ A4 PDF ලෙස සුරකින්න.",
+  "lang": "si",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#FFF9EE",
+  "theme_color": "#64121F",
+  "categories": ["productivity", "lifestyle"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "අලුත් පත් සාදන්න",
+      "short_name": "නව පත",
+      "url": "./#new",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}
