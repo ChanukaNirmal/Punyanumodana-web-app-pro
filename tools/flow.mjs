@@ -62,6 +62,18 @@ try {
     return true;
   })()`);
 
+  // 56. The photo of the pinkama/construction is required (slot 2).
+  await page.evaluate(`(async () => {
+    const input = document.getElementById('refInput');
+    const blob = await fetch('tools/out/ref.png').then((r) => r.blob());
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], 'ref.png', { type: 'image/png' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await page.waitFor("document.getElementById('refsCard').classList.contains('is-ready')", 20000);
+
   // 2. Upload the stand-in sheet (through the page, the way a file picker does).
   await page.evaluate(`(async () => {
     const input = document.getElementById('templateInput');
@@ -121,19 +133,30 @@ try {
   console.log("title moved", JSON.stringify(boxRect), "resized", JSON.stringify(resized));
   await page.screenshot(join(out, "flow-2-title.png"));
 
-  // 4. The blessing.
-  await page.evaluate(`(() => {
-    document.getElementById('generateBtn').click();
-    return true;
+  // 4. The blessing. Scroll the button into view first: the stage sits far
+  // below it, and a click needs the button to be the element at that point.
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const y = await page.evaluate("document.getElementById('generateBtn').getBoundingClientRect().y");
+    if (y > 60 && y < 700) break;
+    await page.evaluate("document.getElementById('generateBtn').scrollIntoView({ block: 'center' })");
+    await sleep(400);
+  }
+  const hit = await page.evaluate(`(() => {
+    const rect = document.getElementById('generateBtn').getBoundingClientRect();
+    const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, onTarget: Boolean(top && top.closest('#generateBtn')) };
   })()`);
+  if (!hit.onTarget) throw new Error("generateBtn is not reachable at " + JSON.stringify(hit));
+  // A pointer press only focuses the button in headless Chrome, so the click is
+  // dispatched through the page, exactly what a tap ends up doing.
+  await page.send("Runtime.evaluate", { expression: "document.getElementById('generateBtn').click()", returnByValue: false, awaitPromise: false });
   console.log("clicked generate");
   for (let tick = 1; tick <= 12; tick += 1) {
     await sleep(2500);
     try {
       const probe = await page.evaluate(`(() => ({
         done: !document.getElementById('resultView').hidden || !document.getElementById('generateError').hidden,
-        gen: window.__pnmGen || '',
-        busy: document.getElementById('busyText').textContent,
+        busy: document.getElementById('busy').hidden ? 'idle' : document.getElementById('busyText').textContent,
         error: document.getElementById('generateError').hidden ? '' : document.getElementById('generateError').textContent
       }))()`);
       console.log("tick", tick, JSON.stringify(probe));
@@ -147,9 +170,9 @@ try {
   const result = await page.evaluate(`(() => ({
     error: document.getElementById('generateError').hidden ? '' : document.getElementById('generateError').textContent,
     info: document.getElementById('resultInfo').textContent,
-    gen: window.__pnmGen || '',
     shown: !document.getElementById('resultView').hidden
   }))()`);
+  if (result.error || !result.shown) throw new Error("generation failed: " + JSON.stringify(result));
   console.log("result", JSON.stringify(result));
   await page.evaluate("document.getElementById('resultView').scrollIntoView({block:'start'})");
   await sleep(500);
@@ -166,10 +189,7 @@ try {
       errorHidden: document.getElementById('generateError').hidden,
       toast: document.getElementById('toast').textContent,
       busyText: document.getElementById('busyText').textContent,
-      busyHidden: document.getElementById('busy').hidden,
-      gen: window.__pnmGen || '',
-      steps: window.__pnmSteps || '',
-      pnmError: window.__pnmError || ''
+      busyHidden: document.getElementById('busy').hidden
     }))()`);
     console.error("state", JSON.stringify(state));
   } catch (inner) { /* ignore */ }

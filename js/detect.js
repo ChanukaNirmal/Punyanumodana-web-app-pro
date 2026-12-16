@@ -18,10 +18,16 @@
  * template regions, so render.js fits the Sinhala blessing inside it.
  */
 
-const SCAN_WIDTH = 300;
+const SCAN_WIDTH = 400;
 const DEFAULT_REGION = { left: 0.05, top: 0.3, right: 0.95, bottom: 0.92 };
 /** Rectangles thinner than this (share of the scan) are borders, not panels. */
 const MIN_SIDE = 0.16;
+/**
+ * A paragraph needs a panel roughly portrait/sqware. Wide banners and tall
+ * strips are decoration in these designs, never the reserved empty panel.
+ */
+const MIN_RATIO = 0.3;
+const MAX_RATIO = 2.6;
 
 function luminance(r, g, b) {
   return (r * 299 + g * 587 + b * 114) / 1000;
@@ -84,6 +90,8 @@ export function detectPlaceholder(canvas) {
   for (const rect of candidates) {
     const area = (rect.w * rect.h) / (width * height);
     if (area < 0.08) continue;
+    const ratio = rect.w / rect.h;
+    if (ratio < MIN_RATIO || ratio > MAX_RATIO) continue;
     const dirt = dirtInside(ink, width, rect);
     const centreY = (rect.y + rect.h / 2) / height;
     // A placeholder sits below the heading strip drawn across the top.
@@ -103,23 +111,37 @@ export function detectPlaceholder(canvas) {
 
   // A grid of comparable panels means the design has no single reserved place.
   const rival = scored.find((item, index) => index > 0 &&
-    item.area >= best.area * 0.5 &&
-    item.score >= best.score * 0.45 &&
-    !overlaps(item.rect, best.rect));
+    !overlaps(item.rect, best.rect) &&
+    (item.area >= best.area * 0.45 || item.area >= 0.06));
   const align = rival ? "middle" : "heading";
+  // The highest scoring clean panel is the placeholder.
+  const choice = best;
 
   // Padding: keep the blessing clear of the ornaments drawn at the edges.
-  const padX = Math.max(2, Math.round(best.rect.w * 0.05));
-  const padY = Math.max(2, Math.round(best.rect.h * 0.045));
-  const region = {
-    left: (best.rect.x + padX) / width,
-    top: (best.rect.y + padY) / height,
-    right: (best.rect.x + best.rect.w - padX) / width,
-    bottom: (best.rect.y + best.rect.h - padY) / height
+  const padded = (rect) => {
+    const padX = Math.max(2, Math.round(rect.w * 0.05));
+    const padY = Math.max(2, Math.round(rect.h * 0.045));
+    return {
+      left: (rect.x + padX) / width,
+      top: (rect.y + padY) / height,
+      right: (rect.x + rect.w - padX) / width,
+      bottom: (rect.y + rect.h - padY) / height
+    };
   };
-  return { ...normalize(region), found: true, align };
+  // A second panel is offered in case the first is a banner too short for a
+  // paragraph: the roomiest clean one wins.
+  const room = (item) => Math.min(item.rect.w, item.rect.h) * Math.sqrt(item.area);
+  const spare = scored
+    .filter((item) => item !== choice && item.dirt <= 0.2)
+    .sort((a, b) => room(b) - room(a))[0];
+  const alternate = spare ? normalize(padded(spare.rect)) : null;
+  return { ...normalize(padded(choice.rect)), found: true, align, alternate };
 }
 
+/**
+ * When the best panel cannot hold the blessing (a short banner), the roomiest
+ * clean panel is offered as the fallback `alternate` region.
+ */
 function overlaps(a, b) {
   const pad = 2;
   return a.x - pad < b.x + b.w && b.x - pad < a.x + a.w &&

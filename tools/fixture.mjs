@@ -39,10 +39,23 @@ const dataUrl = await page.evaluate(`(() => {
     ctx.strokeStyle = 'rgba(181,134,26,0.75)'; ctx.lineWidth = 4;
     ctx.strokeRect(x, y, w, h);
   };
-  if (${JSON.stringify(variant)} === 'grid') {
-    panel(70, 400, 440, 460);
-    panel(570, 400, 440, 460);
-    panel(70, 920, 940, 420);
+  if (${JSON.stringify(variant)} === 'photo') {
+    // A stand-in for the pinkama/construction photograph (slot 2).
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#BFD9F2'); sky.addColorStop(0.62, '#EAF3F8'); sky.addColorStop(1, '#C9D8A5');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#F4EFE3';
+    ctx.fillRect(140, 620, 800, 420);
+    ctx.fillStyle = '#8A6B46';
+    ctx.beginPath(); ctx.moveTo(120, 620); ctx.lineTo(960, 620); ctx.lineTo(900, 540); ctx.lineTo(180, 540); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7E5B3A';
+    ctx.fillRect(500, 780, 90, 260);
+    ctx.fillStyle = '#D5A021';
+    ctx.beginPath(); ctx.arc(760, 700, 60, 0, Math.PI * 2); ctx.fill();
+  } else if (${JSON.stringify(variant)} === 'grid') {
+    panel(70, 400, 380, 560);
+    panel(630, 400, 380, 560);
+    panel(70, 1010, 940, 370);
   } else {
     panel(80, 400, 920, 940);
   }

@@ -13,6 +13,8 @@ export const DEFAULT_REGION = Object.freeze({
 
 const FONT_STACK = '"Noto Serif Sinhala", "Iskoola Pota", "Noto Sans Sinhala", serif';
 const MIN_TEXT_SIZE = 28;
+/** Last resort on a small panel: still legible when printed at A4. */
+const MIN_READABLE_SIZE = 14;
 const TEXT_DARK = "#4A2110";
 const TEXT_LIGHT = "#FFF8E8";
 
@@ -345,6 +347,12 @@ export function fitText(ctx, text, box, minSize = MIN_TEXT_SIZE) {
     }
   }
   if (!best) {
+    // A narrow banner can still carry the blessing if it is set a little
+    // smaller: the floor is lowered in steps before the panel is declared full.
+    for (let size = minSize - 2; size >= MIN_READABLE_SIZE; size -= 2) {
+      const layout = measureLayout(ctx, text, size, maxWidth);
+      if (layout.height <= maxHeight) return layout;
+    }
     throw new TextFitError("පෙළ දිග වැඩියි. අමතර පණිවිඩය කෙටි කරන්න හෝ පෙළ ස්ථානය විශාල කරන්න.");
   }
   return best;
@@ -564,13 +572,28 @@ function renderHeadered(templateCanvas, normalizedRegion, text, { maxHeightRatio
  * heading of its own) the paragraph is centred vertically, so the sheet stays
  * balanced.
  */
-function renderAiSheet(templateCanvas, normalizedRegion, text, { topicTopRatio = 0, align = "middle", minSize = MIN_TEXT_SIZE, bakeTitle = null, titleImage = null, topic = "" } = {}) {
+function renderAiSheet(templateCanvas, normalizedRegion, text, { topicTopRatio = 0, align = "middle", minSize = MIN_TEXT_SIZE, titleBox = null, titleImage = null, topic = "", alternate = null } = {}) {
+  const paint = (region) => {
+    const draft = document.createElement("canvas");
+    draft.width = templateCanvas.width;
+    draft.height = templateCanvas.height;
+    const ctx = draft.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(templateCanvas, 0, 0);
+    return composeAiSheet(ctx, draft, region, text, { topicTopRatio, align, minSize, titleBox, titleImage, topic });
+  };
+  try {
+    return paint(normalizedRegion);
+  } catch (error) {
+    // A narrow banner cannot hold a paragraph; the detector's second choice,
+    // the roomiest clean panel of the sheet, is tried before giving up.
+    if (!(error instanceof TextFitError) || !alternate) throw error;
+    return paint(alternate);
+  }
+}
+
+function composeAiSheet(ctx, output, normalizedRegion, text, { topicTopRatio, align, minSize, titleBox, titleImage, topic }) {
   const region = normalizeRegion(normalizedRegion);
-  const output = document.createElement("canvas");
-  output.width = templateCanvas.width;
-  output.height = templateCanvas.height;
-  const ctx = output.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(templateCanvas, 0, 0);
+  ctx.clearRect(0, 0, output.width, output.height);
 
   // Topics are written above the empty panel, in the room the designer left.
   const heading = !align || align === "middle" ? 0 : Math.max(0, Math.min(0.75, topicTopRatio));
@@ -605,8 +628,7 @@ function renderAiSheet(templateCanvas, normalizedRegion, text, { topicTopRatio =
     drawAnchoredText(ctx, textBox, fitted.layout, fitted.color, "center");
   }
   // The title artwork is the topmost layer, so it is never covered by text.
-  if (titleImage) bakeTitle(ctx, titleImage, output);
-  else if (bakeTitle) bakeTitle(ctx, output);
+  if (titleImage && titleBox) bakeTitle(ctx, titleImage, titleBox, output.width, output.height, { outline: false });
   return { canvas: output, layout: fitted.layout, box: textBox, color: fitted.color };
 }
 

@@ -105,6 +105,8 @@ const state = {
   isAi: false,
   /** Where the blessing goes: "heading" (topic painted on top) or "middle". */
   align: "heading",
+  /** Second panel of a grid sheet, tried when the first is too narrow. */
+  alternate: null,
   titleImage: null,
   titleBox: null,
   designing: false,
@@ -453,7 +455,6 @@ async function ensureRequestKey() {
 }
 
 function setupStaticEvents() {
-  window.__pnmHooked = "static";
   $("receiptForm").addEventListener("submit", onGenerate);
   $("copyRequestBtn").addEventListener("click", () => copyText(state.requestKey, "Request Key copy කරන ලදී."));
   $("shareRequestBtn").addEventListener("click", shareRequestKey);
@@ -1190,45 +1191,47 @@ function loadImageElement(dataUrl) {
 /** Lay the new artwork out and find the empty panel the blessing goes into. */
 async function loadSheetFromSource(source) {
   const image = await loadImageElement(source);
-  window.__pnmSteps += "img ";
   if (!image.naturalWidth) throw new Error("රූපය හිස්ය.");
   const raw = rasterizeTemplate(image, false);
-  window.__pnmSteps += "raster ";
   const found = detectPlaceholder(raw);
-  window.__pnmSteps += "detect ";
   const composed = composeTemplate(raw, found);
-  window.__pnmSteps += "compose:" + composed.canvas.width + "x" + composed.canvas.height + " ";
   const canvas = composed.canvas;
   const blob = await canvasToBlob(canvas, "image/jpeg", 0.94);
-  window.__pnmSteps += "blob:" + (blob ? blob.size : "null") + " ";
   return {
     canvas,
     region: normalizeRegion(composed.region),
-    align: composed.band > 0 || found.found ? "heading" : "middle",
+    // Without a heading nothing is written above the paragraph, so a short
+    // banner keeps its whole height for the text.
+    align: headingFits(composed.region) ? "heading" : "middle",
+    alternate: found.alternate || null,
     detected: Boolean(found && found.found),
     found: canvas,
     blob
   };
 }
 
+/**
+ * A heading needs room above the paragraph. On a panel shorter than this (a
+ * banner) the paragraph is centred instead and the topic goes nowhere.
+ */
+function headingFits(region) {
+  const panel = (region.bottom - region.top) * 1800;
+  return panel >= 520;
+}
+
 async function applyGeneratedTemplate(source) {
   setBusy(true, "ChatGPT පත මෙම app එකට ගනිමින්...");
   try {
-    window.__pnmSteps = (window.__pnmSteps || "") + "src ";
     const sheet = await loadSheetFromSource(source);
-    window.__pnmSteps += "sheet ";
     await commitSheet(sheet);
-    window.__pnmSteps += "commit ";
     showToast("ChatGPT පත පෙරදසුනට එකතු විය.");
     return sheet;
   } catch (error) {
-    window.__pnmError = (error && error.stack) || String(error);
     const message = error.message || "පත ගැනීමට නොහැක.";
     setDesignStatus(message, "error");
     showToast(message);
     return null;
   } finally {
-    window.__pnmSteps = (window.__pnmSteps || "") + "finally ";
     setBusy(false);
   }
 }
@@ -1238,25 +1241,20 @@ async function commitSheet(sheet) {
   state.composed = sheet.canvas;
   state.region = sheet.region;
   state.align = sheet.align;
+  state.alternate = sheet.alternate || null;
+  window.__pnmJoin = { region: state.region, align: state.align, alternate: state.alternate };
   state.isCustom = false;
   state.isAi = true;
   state.sheetBlob = sheet.blob;
-  window.__pnmSteps += "save: ";
   const saved = await saveAiTemplate(sheet.blob);
-  window.__pnmSteps += "saved(" + saved + ") ";
   if (saved) setTemplateMode("ai");
-  window.__pnmSteps += "mode ";
   const titleImage = await loadTitleImage(state.titleVariant);
-  window.__pnmSteps += "title ";
   state.titleImage = titleImage;
   state.titleBox = prepareTitleBox(titleImage, getTitleBox());
   writeRegion(state.region);
-  window.__pnmSteps += "region ";
   syncStageState();
   await renderTemplatePreview();
-  window.__pnmSteps += "preview ";
   showTitleLayer(true);
-  window.__pnmSteps += "layer ";
 }
 
 /** The stage shows artwork only while a sheet is loaded; one place decides. */
@@ -1283,6 +1281,7 @@ async function loadAiSheetFromStore() {
     state.composed = state.sheet;
     state.region = normalizeRegion(saved);
     state.align = state.region.top > 0.16 ? "heading" : "middle";
+    state.alternate = null;
     const titleImage = await loadTitleImage(state.titleVariant);
     state.titleImage = titleImage;
     state.titleBox = prepareTitleBox(titleImage, getTitleBox());
@@ -1304,7 +1303,6 @@ async function onTemplatePicked(event) {
     return;
   }
   try {
-    window.__pnmPicked = (window.__pnmPicked || 0) + 1;
     const source = await readAsDataUrl(file);
     await applyGeneratedTemplate(source);
   } catch (error) {
@@ -1745,6 +1743,7 @@ function openRegionEditor() {
   $("saveRegionBtn").addEventListener("click", () => {
     state.region = normalizeRegion(working);
     state.align = state.region.top > 0.16 ? "heading" : "middle";
+    state.alternate = null;
     writeRegion(state.region);
     updateRegionOverlay();
     modal.close();
@@ -1890,29 +1889,25 @@ async function proceedGenerate(fields) {
 
 async function renderPoster({ topic, name, donation, female, child, manual }) {
   setBusy(true, "පුණ්‍යානුමෝදනා පත සකසමින්...");
-  window.__pnmGen = "start ";
   try {
     await ensureFont();
-    window.__pnmGen += "font ";
     await nextPaint();
-    window.__pnmGen += "paint ";
     const text = buildReceiptText({ name, donation, female, child, manualParagraph: manual });
-    window.__pnmGen += "text ";
     // The title is baked here rather than by renderReceipt: the sheet already
     // carries its own artwork, so the receipt only paints the blessing.
     const rendered = renderReceipt(state.sheet, state.region, text, null, {
       header: false,
       ai: true,
       align: state.align,
+      alternate: state.alternate,
       // The topic heading lives at the top of the placeholder; the blessing
       // starts underneath it.
       topicTopRatio: topicRegionRatio(),
-      bakeTitle: state.titleBox || null,
+      titleBox: state.titleBox || null,
       titleImage: state.titleImage,
       topic
     });
     state.result = rendered;
-    window.__pnmGen += "rendered ";
     state.donor = { name, female, child };
     state.pngBlob = null;
     state.pdfBlob = null;
@@ -1934,7 +1929,6 @@ async function renderPoster({ topic, name, donation, female, child, manual }) {
     preparePng(rendered, version);
     preparePdf(version);
   } catch (error) {
-    window.__pnmGen += "error:" + (error && error.message) + " ";
     $("resultView").hidden = true;
     if (error instanceof TextFitError) showGenerateError(error.message);
     else showGenerateError(error.message || "පත සෑදීමේ දෝෂයක්.");
