@@ -132,22 +132,6 @@
         </div>
 
         <form id="receiptForm" novalidate>
-          <section class="card topic-card" id="topicCard">
-            <div class="card-heading">
-              <div>
-                <p class="eyebrow">01 · මාතෘකාව</p>
-                <h3>පින්කම / ඉදිකිරීමේ මාතෘකාව</h3>
-              </div>
-              <span id="topicCount" class="meta-label">0 / 160</span>
-            </div>
-            <p class="card-copy">මෙම මාතෘකාව ChatGPT සාදන පුණ්‍යානුමෝදනා පතේ "පුණ්‍යානුමෝදනා" title එකට පහළින්, හිස් තැන තුළ මධ්‍යයට, <b>මාතෘකාවක්</b> ලෙස යොදනු ලැබේ. දිග වැඩිනම් ලස්සනට පේළි කිහිපයකට කැඩේ.</p>
-            <div class="field">
-              <label class="sr-only" for="eventTopic">පින්කම / ඉදිකිරීමේ මාතෘකාව</label>
-              <textarea id="eventTopic" name="eventTopic" maxlength="160" rows="3" placeholder="උදා: බියගම ශ්‍රී බෝධිදෘමාරාම විහාරස්ථානයේ බෝධි ප්‍රාකාරය සංවර්ධනය" enterkeyhint="next"></textarea>
-              <p id="topicError" class="field-error" hidden></p>
-            </div>
-          </section>
-
           <section class="card refs-card" id="refsCard">
             <div class="card-heading">
               <div>
@@ -224,6 +208,16 @@
                   <button id="openChatGptBtn" class="btn btn-quiet btn-small" type="button">ChatGPT විවෘත කරන්න</button>
                 </div>
               </details>
+
+              <div class="field topic-field" id="topicCard">
+                <div class="topic-heading">
+                  <label for="eventTopic">පින්කම / ඉදිකිරීම මාතෘකාවක් ලෙස</label>
+                  <span id="topicCount" class="meta-label">0 / 160</span>
+                </div>
+                <textarea id="eventTopic" name="eventTopic" maxlength="160" rows="3" placeholder="උදා: බියගම ශ්‍රී බෝධිදෘමාරාම විහාරස්ථානයේ බෝධි ප්‍රාකාරය සංවර්ධනය" enterkeyhint="next"></textarea>
+                <p class="hint">මෙය පතේ හිස් තැනේ උඩින්, මැදට වන්නට <b>මාතෘකාවක්</b> ලෙස යෙදේ. දිග වැඩිනම් ලස්සනට පේළි කිහිපයකට කැඩේ.</p>
+                <p id="topicError" class="field-error" hidden></p>
+              </div>
 
               <div class="field">
                 <label for="donorName">දායකයාගේ නම</label>

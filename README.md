@@ -92,13 +92,33 @@ iPhone Home Screen web apps, Safari ගේ storage එකෙන් **වෙන�
 - Update එකක් නිකුත් කරන විට `sw.js` තුළ `CACHE_NAME` එක වැඩි කරන්න. නැත්නම් browser එක පැරණි cached files පෙන්වයි.
 - Update එකක් පසු පැරණි page එකක් service worker එකේ control යටතේ තිබේ නම් එය එක් වරක් ස්වයංක්‍රීයව reload වේ. එසේ නොවුණහොත් app එක දෙවරක් විවෘත කිරීමෙන් අලුත් version එක සක්‍රීය වේ.
 
-## AI template එක සහ placeholder එක
+## ChatGPT template එක සහ placeholder එක
 
-- ඡායාරූප තුනෙන් (දායකයාගේ ඡායාරූපය අත්‍යවශ්‍ය නැත) පළමු/දෙවන ඡායාරූපය upload කළ විට app එක නොමිලේ, key එකක් අවශ්‍ය නොවන image API එකකින් (Pollinations) Buddhist vibe template එකේ ප්‍රධාන චිත්‍රය සකසයි. එහි කිසිදු අකුරක් නැත.
-- එම චිත්‍රය පතේ ඉහළ කොටස පුරා දිග හැරෙන අතර පහළින් parchment කොළයට මෘදුව මුසු වේ. ඡායාරූප, title ලාංඡනය, placeholder එක සහ පෙළ app එක තුළම crisp ලෙස ඇඳේ.
-- API එක rate-limited නිසා (එකම IP එකට තත්පර ~45කට එකක්) throttle වූ විට app එක එක් වරක් නැවත උත්සාහ කර, නොහැකි නම් එම වින්‍යාසයේම දේශීයව ඇඳි template එක භාවිත කරයි. එබැවින් පත කිසිදා අසාර්ථක නොවේ.
-- Title ලාංඡනය placeholder එකට කෙළින්ම ඉහළින් මධ්‍යයට යෙදේ. මාතෘකා පෙළ placeholder එක තුළ ඉහළින් මධ්‍යයට යෙදෙන අතර, පුණ්‍යානුමෝදනා ඡේදය එයට පහළින් ලියැවේ.
-- දායකයාගේ ඡායාරූපය template එකේම පහළ දකුණේ රවුම් ලාංඡනයක් ලෙස ගැලපේ; වෙනම upload කිරීමක් අවශ්‍ය නැත.
+මෙම app එකේ **API key එකකින් හෝ image API එකකින් චිත්‍රයක් සාදන්නේ නැත.** සම්පූර්ණ පුණ්‍යානුමෝදනා template එකම ChatGPT එකෙන් සාදවාගෙන, එය ස්වයංක්‍රීයව app එකට ගනී.
+
+1. **ඡායාරූප 3ක් (අනිවාර්ය නොවන ඒවා ඇතුළුව):**
+   - 1 · දායකයාගේ ඡායාරූපය — අත්‍යවශ්‍ය නොවේ
+   - 2 · පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපය — **අවශ්‍යයි**
+   - 3 · ඒ හා සම්බන්ධ තවත් ඡායාරූපයක් — අත්‍යවශ්‍ය නොවේ
+2. **`ChatGPT එකෙන් පත සාදන්න`** ඔබන විට, `js/imagegen.js` තුළ ඇති **ඔබ දුන් prompt එක, වචනයක් නොවෙනස්ව** ChatGPT app එකට යවා, ඡායාරූප ද එහිම අමුණයි.
+3. ChatGPT සාදන 3:4 පත ස්වයංක්‍රීයව app එකේ පෙරදසුනට එකතු වේ.
+4. **පුණ්‍යානුමෝදනා title එක:** `title1` / `title2` / `title3` අතරින් කැමති එකක් තෝරා, එය පතේ අවශ්‍ය තැනට **drag** කර, **මුල්ලේ ග්‍රිප් එකෙන් resize** කරගන්න. **↺ / ↻** වලින් කරකවා, **Reset** වලින් මුල් තැනට ගන්න.
+5. **මාතෘකාව:** දායකයාගේ නමට උඩින් ඇති කොටුවේ පින්කම / ඉදිකිරීමේ මාතෘකාව ලියන්න. එය පතේ හිස් තැනේ උඩින්, **මැදට වන්නට මාතෘකාවක් ලෙස** යෙදේ; දිග වැඩිනම් සුදුසු පේළි කිහිපයකට කැඩේ.
+6. දායකයාගේ නම හා දායකත්වය ලියා **පුණ්‍යානුමෝදනා ඡේදය සාදන්න** ඔබන විට, පතේ ඇති **හිස් placeholder එක හඳුනාගෙන** එහි මාතෘකාවට පහළින් පුණ්‍යානුමෝදනා ඡේදය ලියැවේ.
+
+### placeholder එක හඳුනාගැනීම (`js/detect.js`)
+
+- පත කුඩා resolution එකකට අඳිනු ලැබ **ivory / cream** පික්සෙල් විතරක් සටහන් වේ.
+- ඉන් පසු largest all-pale rectangle එක histogram sweep එකකින් නිවැරදිව මනිනු ලැබේ (ornaments, frames නිසා හිස් තැන වැරදියට මනින්නේ නැත).
+- හිස් තැනේ අකුරු හෝ ලාංඡන තිබේ නම් එය පිළිගන්නේ නැත.
+- පතක් panels කිහිපයක grid එකක් නම්, ඡේදය මධ්‍යයේ තබනු ලැබේ. හිස් තැන වැඩියෙන් පටු banner එකක් නම්, ඡේදය සුදුසු පමණින් කුඩා කර, නොහැකි නම් roomiest panel එකට මාරු වේ.
+- පෙළේ වර්ණය (තද දුඹුරු / ලා) තීරණය වන්නේ ඇඳීමට පෙර එම තැනේ පැහැයෙනි.
+
+### ChatGPT bridge එක (`js/chatgpt.js`)
+
+- Web page එකකට native app එකකට type කළ නොහැක; එබැවින් මෙය iPad/Android WebView wrapper එකේ **Chrome DevTools bridge** (`localhost:9222`) හරහා සිදුවේ: tab එකක් විවෘත කර, ඡායාරූප අමුණා, prompt එක ලියා, එවා, පසුව ලැබෙන 3:4 රූපය ගනී.
+- Bridge එක නොමැති browser එකක නම් prompt එක copy කර ChatGPT එකේ paste කර, සාදාගත් ඡායාරූපය **Screenshot paste** හෝ **Screenshot upload** මගින් app එකට දෙන්න.
+- මේ සියල්ල උපාංගය තුළම සිදුවේ; API key එකක් හෝ account එකක් app එකේ තබා නොගැනේ.
 
 ## පත සෑදීම, PNG, PDF, print, share
 
@@ -150,6 +170,8 @@ npx serve .
 | Approve Key වැරදිය | Request Key එක සහ Approve Key එක එකම උපාංගයේ එකම app එකට අයත්දැයි බලන්න; whitespace ඉවත් කරන්න. |
 | iPhone installed app එකේ නැවත activate ඉල්ලයි | App එක දැන් localStorage, `pnm_activation` cookie සහ IndexedDB යන තැනක verified පිටපත් තබයි. Safari තුළ activate කර පසුව install කළා නම්, Success/Install තිරයේ Transfer code එක installed app එකේ Transfer code කොටුවට paste කරන්න. පළමුව Home Screen එකට එකතු කර installed app එක තුළ activate කිරීම වඩාත්ම විශ්වාසදායකයි. |
 | PDF/PNG බාගත නොවේ | Browser downloads අවසර දෙන්න; private browsing එකෙන් බැහැර වන්න. |
+| ChatGPT එකට සම්බන්ධ නොවේ | ChatGPT app එක විවෘත කරන්න. නොහැකි නම් **Prompt copy** කර ChatGPT එකේ paste කර, ලැබෙන පත **Screenshot upload** මගින් දෙන්න. |
+| පතේ හිස් තැන හඳුනාගැනීම වැරදියි | **පෙළ ස්ථානය සකසන්න** මගින් කොටුව අතින් තබා **සුරකින්න**. |
 
 ## ගොනු ව්‍යුහය
 
@@ -164,9 +186,21 @@ web app/
   js/storage.js
   js/text.js
   js/render.js
+  js/poster.js
+  js/imagegen.js
+  js/chatgpt.js
+  js/detect.js
+  js/overlay.js
+  js/ai.js
   js/pdf.js
+  js/pirith.js
+  js/dharma.js
+  js/crop.js
   js/install.js
   assets/template.png
+  assets/title1.png
+  assets/title2.png
+  assets/title3.png
   assets/NotoSerifSinhala.ttf
   assets/OFL.txt
   icons/

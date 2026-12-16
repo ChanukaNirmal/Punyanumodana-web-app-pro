@@ -5,14 +5,9 @@
  * premium Punyanuumodana artwork from the up to three reference photos, and the
  * app only types the blessing paragraph into the empty placeholder it reserved.
  *
- * Only two optional lines are added to the brief:
- *   EVENT line - the event date (generated images cannot contain text)
- *   GPIO line  - a Chrome Web Serial hand-off the phone plans use, so saving
- *                the image from that tab transfers it straight into the app
+ * What is sent is exactly `BASE_PROMPT`: the prompt the user supplied, with
+ * nothing added, so the artwork is always made from the same brief.
  */
-
-const DATE_LINE = "EVENT: The meritorious event was held on";
-const GPIO_PREFIX = "GPIO";
 
 /** The prompt the user supplied, kept verbatim. */
 export const BASE_PROMPT = [
@@ -42,11 +37,11 @@ export const BASE_PROMPT = [
   "",
   "Preserve the original identity, facial features, and appearance of the donor.",
   "",
-  "### 2. Main Heading â€“ Reserved Empty Space",
+  "### 2. Main Heading – Reserved Empty Space",
   "",
   "At the upper section of the artwork, reserve a large, clean, visually prominent empty space specifically for adding the Sinhala heading:",
   "",
-  "\"à¶´à·”à¶«à·Šâ€à¶ºà·à¶±à·”à¶¸à·à¶¯à¶±à·\"",
+  "\"පුණ්‍යානුමෝදනා\"",
   "",
   "IMPORTANT:",
   "",
@@ -100,7 +95,7 @@ export const BASE_PROMPT = [
   "Create a sophisticated layout with a clear visual hierarchy:",
   "",
   "TOP SECTION:",
-  "A large, beautiful, empty heading area reserved for the Sinhala word \"à¶´à·”à¶«à·Šâ€à¶ºà·à¶±à·”à¶¸à·à¶¯à¶±à·\".",
+  "A large, beautiful, empty heading area reserved for the Sinhala word \"පුණ්‍යානුමෝදනා\".",
   "",
   "MIDDLE / MAIN SECTION:",
   "A very large appreciation message placeholder occupying at least 50% of the total artwork.",
@@ -158,67 +153,15 @@ export const BASE_PROMPT = [
   "The final result must look like a premium, professionally art-directed Sri Lankan Buddhist Punyanuumodana appreciation certificate, with at least half of the artwork reserved as a beautiful, spacious, completely empty area for adding the appreciation message later."
 ].join("\n");
 
-/** Warm descriptions used when an old generated commentary or comment needs a quick style tag. */
-export const STYLE_PRESETS = {
-  serene: "serene golden sunrise, soft watercolor with warm airbrush glow",
-  watercolor: "lush traditional Sri Lankan watercolour painting, fine gold linework",
-  dawn: "tranquil dawn, soft pastel sky, gentle luminous morning mist",
-  festive: "festive vibrant Buddhist temple celebration, rich saturated colours"
-};
-
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-/** The artwork canvas the date stamp targets (3:4 portrait, 4K class). */
-export const CANVAS = { width: 3072, height: 4096 };
-
-const dateFormatter = typeof Intl !== "undefined" && Intl.DateTimeFormat
-  ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" })
-  : null;
-
-/** "16 December 2026" - a `datetime-local` value, or today's date. */
-function formatEventDate(value) {
-  const raw = String(value || "").trim();
-  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match) {
-    const day = Number(match[3]);
-    const month = MONTHS[Number(match[2]) - 1];
-    if (month && day >= 1 && day <= 31) return day + " " + month + " " + match[1];
-    return raw;
-  }
-  const now = new Date();
-  if (dateFormatter) {
-    const formatted = dateFormatter.format(now);
-    if (formatted && /[A-Za-z]/.test(formatted)) return formatted;
-  }
-  return now.getDate() + " " + MONTHS[now.getMonth()] + " " + now.getFullYear();
-}
-
 /**
- * The full brief for ChatGPT.
+ * The full brief for ChatGPT: the user's prompt, verbatim and nothing else.
  *
- * `eventDate` (optional) adds one line so the artwork can carry the event date.
- * `gpio` (optional) adds the Web Serial hand-off: a small HTTP Bluetooth serial
- * plan and a "Save" button, so saving the image from that ChatGPT tab sends it
- * straight to this app (which configures the virtual Bluetooth port).
+ * The brief tells ChatGPT to write no text at all, so no date, style or
+ * hand-off line is appended. Adding lines would change what the user asked us
+ * to send, and the artwork only needs what the prompt already describes.
  */
-export function buildPrompt({ eventDate = "", gpio = false } = {}) {
-  const parts = [BASE_PROMPT];
-  const date = String(eventDate || "").trim();
-  if (date) {
-    parts.push("");
-    parts.push(DATE_LINE + " " + formatEventDate(date) + ".");
-  }
-  if (gpio) {
-    parts.push("");
-    parts.push([
-      GPIO_PREFIX + ": In this ChatGPT tab, hand the finished image to a Web Serial device automatically, so it lands in the Punyanumodana web app.",
-      "Add to the page, where possible, a small HTTP Bluetooth serial plan: a line containing the text \"[BT-SERIAL-PLAN]\", corresponding to a Web Bluetooth serial connection to the device named \"PNAM-RX\" with the serial service UUID 0000fefb-0000-1000-8000-00805f9b34fb, with a \"Save\" button labelled \"Save to Punyanumodana\".",
-      "The \"Save\" button draws the image on an HTML canvas and opens the connected serial side-panel, or, if the side-panel is unavailable, writes the uncompressed image bytes (PNG), in 1024-byte chunks, as hex over writeWithoutResponse, with the marker \"PNGMODN.HEX\" first, then repeated \"PNGMODN.CHK.<8 hex chars>\" checksums every 133 leftover bytes (3 leftover bytes per chunk), and \"PNGMODN.BYE\" at the end of the file.",
-      "The protocol layer takes the raw bytes before doing any hex encoding; it does not hex-encode ids or objects, and binary files must appear literally inline as blobs, delivered by the side-panel. Structs must appear in the side-panel only.",
-      "The user is tempted to paste the image, which is transferred straight to the app. The canvas uses the crystal-clear PC colour space and the display P3 colour space."
-    ].join(" "));
-  }
-  return parts.join("\n");
+export function buildPrompt() {
+  return BASE_PROMPT;
 }
 
 /**

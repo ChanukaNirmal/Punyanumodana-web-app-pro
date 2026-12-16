@@ -1008,8 +1008,8 @@ function refreshPromptPreview() {
   const dateHint = $("eventDateHint");
   if (dateHint) {
     dateHint.textContent = currentEventDate()
-      ? "මෙම දිනය ChatGPT prompt එකට වෙනම පේළියක් ලෙස එකතු වේ."
-      : "දිනයක් දුන්නොත් එය directory පතේ ඉංග්‍රීසි අංක ලෙස දිස්වන ආකාරයට prompt එකට එකතු වේ.";
+      ? "මෙම දිනය පතේ වාර්තාවේ තබා ගැනේ."
+      : "දිනයක් දුන්නොත් එය පතේ වාර්තාවේ තබා ගැනේ.";
   }
 }
 
@@ -1784,6 +1784,8 @@ function setFieldError(inputId, errorId, message) {
   const input = $(inputId);
   const error = $(errorId);
   if (input) input.setAttribute("aria-invalid", "true");
+  const box = input ? input.closest(".topic-field") : null;
+  if (box) box.classList.add("has-error");
   if (error) {
     error.textContent = message;
     error.hidden = false;
@@ -1795,6 +1797,8 @@ function clearFieldErrors() {
     const input = $(pair[0]);
     const error = $(pair[1]);
     if (input) input.removeAttribute("aria-invalid");
+    const box = input ? input.closest(".topic-field") : null;
+    if (box) box.classList.remove("has-error");
     if (error) {
       error.hidden = true;
       error.textContent = "";

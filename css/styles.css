@@ -1161,15 +1161,42 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 
 #printArea { display: none; }
 
-/* ---- Topic card -------------------------------------------------- */
+/* ---- Topic field (sits directly above the donor fields) ---------- */
 
-.topic-card, .refs-card { margin-bottom: 20px; }
-.topic-card textarea {
-  min-height: 96px;
-  resize: vertical;
-  line-height: 1.75;
+.refs-card { margin-bottom: 20px; }
+.topic-field {
+  padding: 14px 16px 12px;
+  margin-bottom: 18px;
+  border: 1px solid var(--line, #e3d6bd);
+  border-left: 3px solid var(--gold, #b98a1e);
+  border-radius: 12px;
+  background: #fffaf0;
 }
-.topic-card .card-copy { margin-bottom: 12px; }
+.topic-field.has-error { border-color: var(--danger); background: #fff5f4; }
+.topic-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.topic-heading label {
+  font-weight: 700;
+  color: var(--ink, #3b2412);
+}
+.topic-field textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.8;
+  text-align: center;
+  font-weight: 600;
+}
+.topic-field textarea::placeholder {
+  text-align: center;
+  font-weight: 400;
+}
+.topic-field .hint { margin: 8px 0 0; }
 
 /* ---- Reference uploads ------------------------------------------- */
 

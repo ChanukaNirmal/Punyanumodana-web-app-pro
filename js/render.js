@@ -592,12 +592,8 @@ function renderAiSheet(templateCanvas, normalizedRegion, text, { topicTopRatio =
 }
 
 function composeAiSheet(ctx, output, normalizedRegion, text, { topicTopRatio, align, minSize, titleBox, titleImage, topic }) {
+  // The caller has already drawn the artwork; nothing is cleared here.
   const region = normalizeRegion(normalizedRegion);
-  ctx.clearRect(0, 0, output.width, output.height);
-
-  // Topics are written above the empty panel, in the room the designer left.
-  const heading = !align || align === "middle" ? 0 : Math.max(0, Math.min(0.75, topicTopRatio));
-  if (topic) paintAiTopic(ctx, region, topic, { width: output.width, height: output.height, align: heading ? "top" : "middle" });
 
   const padX = Math.round(output.width * 0.012);
   const padY = Math.round(output.height * 0.01);
@@ -609,27 +605,23 @@ function composeAiSheet(ctx, output, normalizedRegion, text, { topicTopRatio, al
     height: panelHeight - padY * 2
   };
   if (box.width < 80 || box.height < 80) throw new TextFitError("පෙළ ස්ථානය කුඩා වැඩියි. පෙළ ස්ථානය සකසන්න.");
-  const headingPx = Math.round(panelHeight * heading);
-  const fit = (target) => {
-    const color = averageLuminance(ctx, target) > 145 ? TEXT_DARK : TEXT_LIGHT;
-    const layout = fitText(ctx, text, target, minSize);
-    return { layout, color };
-  };
-  let textBox;
-  let fitted;
-  if (!headingPx) {
-    // No heading: centre the whole paragraph inside the panel.
-    textBox = box;
-    fitted = fit(box);
-    drawAlignedText(ctx, textBox, fitted.layout, fitted.color, "center");
-  } else {
-    textBox = { x: box.x, y: box.y + headingPx, width: box.width, height: box.height - headingPx };
-    fitted = fit(textBox);
-    drawAnchoredText(ctx, textBox, fitted.layout, fitted.color, "center");
-  }
+  const headingPx = Math.round(panelHeight * (!align || align === "middle" ? 0 : Math.max(0, Math.min(0.75, topicTopRatio))));
+  // The colour is chosen from the artwork's own panel, before any text or
+  // ornament is drawn on top of it, so a dark heading cannot darken the sample.
+  const textBox = headingPx
+    ? { x: box.x, y: box.y + headingPx, width: box.width, height: box.height - headingPx }
+    : box;
+  const color = averageLuminance(ctx, textBox) > 145 ? TEXT_DARK : TEXT_LIGHT;
+
+  // Topics are written above the empty panel, in the room the designer left.
+  if (topic) paintAiTopic(ctx, region, topic, { width: output.width, height: output.height, align: headingPx ? "top" : "middle" });
+
+  const layout = fitText(ctx, text, textBox, minSize);
+  if (headingPx) drawAnchoredText(ctx, textBox, layout, color, "center");
+  else drawAlignedText(ctx, textBox, layout, color, "center");
   // The title artwork is the topmost layer, so it is never covered by text.
   if (titleImage && titleBox) bakeTitle(ctx, titleImage, titleBox, output.width, output.height, { outline: false });
-  return { canvas: output, layout: fitted.layout, box: textBox, color: fitted.color };
+  return { canvas: output, layout, box: textBox, color };
 }
 
 /** Top-anchored lines: the paragraph starts just under the subject heading. */
