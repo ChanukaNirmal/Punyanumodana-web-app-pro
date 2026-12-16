@@ -1,0 +1,196 @@
+          <div class="layout-grid">
+            <section class="card template-card ai-card" id="aiCard">
+              <div class="card-heading">
+                <div>
+                  <p class="eyebrow">03 · TEMPLATE</p>
+                  <h3>ChatGPT සාදන පුණ්‍යානුමෝදනා පත</h3>
+                </div>
+                <span id="templateName" class="meta-label">පතක් නැත</span>
+              </div>
+              <p class="card-copy">ඡායාරූප හා විස්තර දී <b>"ChatGPT එකෙන් පත සාදන්න"</b> ඔබන්න. සම්පූර්ණ prompt එක ChatGPT ට යවා, එය සාදන පුණ්‍යානුමෝදනා පත <b>ස්වයංක්‍රීයව</b> මේ පෙරදසුනට ගෙන එයි.</p>
+
+              <div class="auto-steps" aria-hidden="true">
+                <span class="auto-step"><b>1</b>ඡායාරූප</span>
+                <i class="auto-link"></i>
+                <span class="auto-step"><b>2</b>ChatGPT</span>
+                <i class="auto-link"></i>
+                <span class="auto-step"><b>3</b>පත මෙතනට</span>
+                <i class="auto-link"></i>
+                <span class="auto-step"><b>4</b>Title එක තබන්න</span>
+              </div>
+
+              <details class="prompt-box" id="promptBox">
+                <summary>
+                  <span>ChatGPT ට යවන prompt එක</span>
+                  <span id="promptMeta" class="meta-label"></span>
+                </summary>
+                <pre id="promptPreview" tabindex="0"></pre>
+                <div class="button-row">
+                  <button id="copyPromptBtn" class="btn btn-quiet btn-small" type="button">Prompt copy</button>
+                  <button id="openChatGptBtn" class="btn btn-quiet btn-small" type="button">ChatGPT විවෘත කරන්න</button>
+                </div>
+              </details>
+
+              <div class="field">
+                <label for="donorName">දායකයාගේ නම</label>
+                <input id="donorName" name="donorName" type="text" maxlength="160" autocomplete="name" placeholder="උදා: චනුක ප්‍රදීප්" enterkeyhint="next">
+                <p id="nameError" class="field-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="donation">දායකත්වය</label>
+                <input id="donation" name="donation" type="text" maxlength="160" placeholder="උදා: රුපියල් 5000/=" enterkeyhint="next">
+                <div id="donationHelp" class="donation-help"></div>
+                <p id="donationError" class="field-error" hidden></p>
+              </div>
+              <div class="field">
+                <span class="field-label">ස්ත්‍රී / පුරුෂ</span>
+                <div class="choice-grid">
+                  <label class="choice">
+                    <input id="genderMale" type="radio" name="gender" value="male" checked>
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>පිරිමි</b><small>මහතාටත් · එතුමාගේ</small></span></span>
+                  </label>
+                  <label class="choice">
+                    <input id="genderFemale" type="radio" name="gender" value="female">
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>ගැහැණු</b><small>මහත්මියටත් · එතුමියගේ</small></span></span>
+                  </label>
+                </div>
+              </div>
+              <div class="field">
+                <span class="field-label">වැඩිහිටියෙක් / දරුවෙක්</span>
+                <div class="choice-grid">
+                  <label class="choice">
+                    <input id="ageAdult" type="radio" name="age" value="adult" checked>
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>වැඩිහිටියෙක්</b><small>මහතා / මහත්මිය</small></span></span>
+                  </label>
+                  <label class="choice">
+                    <input id="ageChild" type="radio" name="age" value="child">
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>දරුවෙක්</b><small>පුතණුවන් / දියණිය</small></span></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="eventDate">පින්කමේ දිනය <span class="optional">(අවශ්‍ය නම් පමණි)</span></label>
+                <input id="eventDate" name="eventDate" type="date">
+                <p id="eventDateHint" class="hint"></p>
+              </div>
+
+              <div class="button-row">
+                <button id="designBtn" class="btn btn-primary btn-large" type="button">
+                  <span id="designBtnText">ChatGPT එකෙන් පත සාදන්න</span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+              <p id="designStatus" class="design-status" role="status" aria-live="polite"></p>
+
+              <div id="templateStage" class="template-stage">
+                <canvas id="templatePreview" width="600" height="750" aria-label="පතේ පෙරදසුන"></canvas>
+                <div id="regionOverlay" class="region-overlay" hidden><span>පෙළ තැබෙන තැන</span></div>
+                <div id="titleLayer" class="title-layer" hidden>
+                  <div id="titleBox" class="title-box" data-grip="move">
+                    <img id="titleBoxImage" alt="තෝරාගත් පුණ්‍යානුමෝදනා title" draggable="false">
+                    <i class="title-grip" data-grip="resize" aria-hidden="true"></i>
+                  </div>
+                  <div class="title-tools">
+                    <span class="title-tools-hint">title එක ඇදගෙන අවශ්‍ය තැනට දාන්න · කොනේ රවුමෙන් ලොකු/කුඩා කරන්න</span>
+                    <button id="rotateLeftBtn" class="icon-btn" type="button" aria-label="වාමාවර්තව කරකවන්න">⟲</button>
+                    <button id="rotateRightBtn" class="icon-btn" type="button" aria-label="දක්ෂිණාවර්තව කරකවන්න">⟳</button>
+                    <button id="resetTitleBtn" class="icon-btn" type="button">Reset</button>
+                  </div>
+                </div>
+                <div id="templateEmpty" class="template-empty">
+                  <span aria-hidden="true">☸</span>
+                  <p>පත තවම නැත</p>
+                  <small>විස්තර ලියා "ChatGPT එකෙන් පත සාදන්න" ඔබන්න</small>
+                </div>
+              </div>
+              <div class="template-meta">
+                <span id="templateSize"></span>
+                <span id="titleMeta"></span>
+              </div>
+              <div class="button-row">
+                <button id="pasteTemplateBtn" class="btn btn-quiet btn-small" type="button">Screenshot paste</button>
+                <button id="uploadTemplateBtn" class="btn btn-quiet btn-small" type="button">Screenshot upload</button>
+                <button id="editRegionBtn" class="btn btn-outline btn-small" type="button">පෙළ ස්ථානය සකසන්න</button>
+                <button id="defaultTemplateBtn" class="btn btn-quiet btn-small" type="button">Default</button>
+              </div>
+              <p class="hint">ChatGPT පතේ හිස් තැන ස්වයංක්‍රීයව හඳුනාගනී. එය වැරදුණොත් "පෙළ ස්ථානය සකසන්න" මගින් කොටුව drag/resize කරන්න. නම හා පුණ්‍යානුමෝදනා ඡේදය ස්වයංක්‍රීයව ගැලපේ.</p>
+
+              <div class="style-panel">
+                <div class="style-group">
+                  <span class="field-label">පුණ්‍යානුමෝදනා title අකුරු</span>
+                  <div class="title-grid" role="radiogroup" aria-label="පුණ්‍යානුමෝදනා title">
+                    <label class="title-choice">
+                      <input type="radio" name="titleVariant" value="title1" checked>
+                      <span class="title-card"><img src="assets/title1.png" alt="රන් අකුරු" loading="lazy"><small>title1</small></span>
+                    </label>
+                    <label class="title-choice">
+                      <input type="radio" name="titleVariant" value="title2">
+                      <span class="title-card"><img src="assets/title2.png" alt="ලා රන් අකුරු" loading="lazy"><small>title2</small></span>
+                    </label>
+                    <label class="title-choice">
+                      <input type="radio" name="titleVariant" value="title3">
+                      <span class="title-card"><img src="assets/title3.png" alt="රන් ලියවිල්ල" loading="lazy"><small>title3</small></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="style-group">
+                  <span class="field-label">Template විලාසය</span>
+                  <div class="choice-grid choice-grid-compact">
+                    <label class="choice"><input type="radio" name="posterStyle" value="serene" checked><span>සන්සුන්</span></label>
+                    <label class="choice"><input type="radio" name="posterStyle" value="watercolor"><span>ජල වර්ණ</span></label>
+                    <label class="choice"><input type="radio" name="posterStyle" value="dawn"><span>අරුණෝදය</span></label>
+                    <label class="choice"><input type="radio" name="posterStyle" value="festive"><span>සැරසිලි</span></label>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="card details-card" id="detailCard">
+              <div class="card-heading">
+                <div>
+                  <p class="eyebrow">04 · DETAILS</p>
+                  <h3>දායක විස්තර</h3>
+                </div>
+              </div>
+              <p class="card-copy">නම හා දායකත්වය "ChatGPT එකෙන් පත සාදන්න" ඔබන විට පතට එකතු වේ. පසුව නම වෙනස් කළත් পත ස්වයංක්‍රීයව යාවත්කාලීන වේ.</p>
+              <div class="field">
+                <label for="donorName">දායකයාගේ නම</label>
+                <input id="donorName" name="donorName" type="text" maxlength="160" autocomplete="name" placeholder="උදා: චනුක ප්‍රදීප්" enterkeyhint="next">
+                <p id="nameError" class="field-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="donation">දායකත්වය</label>
+                <input id="donation" name="donation" type="text" maxlength="160" placeholder="උදා: රුපියල් 5000/=" enterkeyhint="next">
+                <div id="donationHelp" class="donation-help"></div>
+                <p id="donationError" class="field-error" hidden></p>
+              </div>
+              <div class="field">
+                <span class="field-label">ස්ත්‍රී / පුරුෂ</span>
+                <div class="choice-grid">
+                  <label class="choice">
+                    <input id="genderMale" type="radio" name="gender" value="male" checked>
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>පිරිමි</b><small>මහතාටත් · එතුමාගේ</small></span></span>
+                  </label>
+                  <label class="choice">
+                    <input id="genderFemale" type="radio" name="gender" value="female">
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>ගැහැණු</b><small>මහත්මියටත් · එතුමියගේ</small></span></span>
+                  </label>
+                </div>
+              </div>
+              <div class="field">
+                <span class="field-label">වැඩිහිටියෙක් / දරුවෙක්</span>
+                <div class="choice-grid">
+                  <label class="choice">
+                    <input id="ageAdult" type="radio" name="age" value="adult" checked>
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>වැඩිහිටියෙක්</b><small>මහතා / මහත්මිය</small></span></span>
+                  </label>
+                  <label class="choice">
+                    <input id="ageChild" type="radio" name="age" value="child">
+                    <span class="choice-body"><span class="choice-dot"></span><span><b>දරුවෙක්</b><small>පුතණුවන් / දියණිය</small></span></span>
+                  </label>
+                </div>
+              </div>
+              <p class="hint">ChatGPT පතට ඔබේ ඡායාරූප 3 ද යවන නිසා, දායකයාගේ ඡායාරූපය පතේ ම ලස්සනට දිස්වේ.</p>
+            </section>
+          </div>

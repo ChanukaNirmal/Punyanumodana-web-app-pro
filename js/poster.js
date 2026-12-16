@@ -1063,3 +1063,101 @@ function finishPoster(ctx, layout, title) {
 export function posterAspect() {
   return ASPECT;
 }
+
+/* ------------------------------------------------------------------ */
+/* Generated (ChatGPT) sheets                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The heading band of a generated sheet: the event topic centred at the top of
+ * the detected placeholder, with a short gold hairline underneath, in the same
+ * maroon as the built-in poster. The blessing is fitted below it by render.js.
+ *
+ * @returns {{height:number, size:number, lines:number}}
+ */
+const AI_TOPIC_WEIGHT = 700;
+const AI_TOPIC_MAX_LINES = 2;
+
+export function measureAiTopic(ctx, topic, maxWidth, startSize) {
+  let size = Math.max(18, Math.round(startSize));
+  let lines = wrapText(ctx, topic, size, maxWidth);
+  while (lines.length > AI_TOPIC_MAX_LINES && size > 18) {
+    size -= 2;
+    lines = wrapText(ctx, topic, size, maxWidth);
+  }
+  ctx.font = fontString(size, AI_TOPIC_WEIGHT);
+  const m = metrics(ctx, size, AI_TOPIC_WEIGHT);
+  return { size, lines: lines.length ? lines : [""], lineHeight: m.lineHeight, ascent: m.ascent };
+}
+
+/**
+ * Paint the topic heading at the top of the generated placeholder.
+ *
+ * Alignment: `middle` puts the heading in an empty panel's middle (nothing else
+ * lives there). When the sheet has photographic content close beneath the
+ * placeholder top, `top` starts the heading a little lower to keep the photo
+ * unobstructed.
+ */
+export function paintAiTopic(ctx, region, topic, { width, height, align = "middle", backdrop = false }) {
+  if (!topic || !region) return { height: 0, size: 0, lines: 0 };
+  const padX = Math.round(width * 0.03) + Math.round((region.right - region.left) * width * 0.03);
+  const left = region.left * width + padX;
+  const right = region.right * width - padX;
+  const panelTop = region.top * height;
+  const panelHeight = (region.bottom - region.top) * height;
+  const bandWidth = Math.max(120, right - left);
+
+  const startSize = Math.round(Math.min(width, panelHeight) * 0.055);
+  const measured = measureAiTopic(ctx, topic, bandWidth, startSize);
+  const bandHeight = Math.round(measured.lineHeight * measured.lines.length + measured.size * 0.55);
+  // An empty panel: the heading is centred in its upper third region. Dark
+  // content underneath gets a little clearance so photos stay clean.
+  const offset = align === "middle"
+    ? Math.round(panelHeight * 0.06)
+    : Math.round(panelHeight * 0.03);
+  const top = panelTop + offset;
+  const cx = (left + right) / 2;
+
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = fontString(measured.size, AI_TOPIC_WEIGHT);
+  const leading = (measured.lineHeight - (measured.ascent + measured.size * 0.28)) / 2;
+  let baseline = top + leading + measured.ascent;
+  measured.lines.forEach((line) => {
+    if (backdrop) {
+      // Soft cream glow behind each line so the heading reads on busy art.
+      const metricsLine = ctx.measureText(line);
+      const glow = ctx.createLinearGradient(cx - metricsLine.width / 2 - 40, 0, cx + metricsLine.width / 2 + 40, 0);
+      glow.addColorStop(0, "rgba(255, 251, 242, 0)");
+      glow.addColorStop(0.12, "rgba(255, 251, 242, 0.72)");
+      glow.addColorStop(0.88, "rgba(255, 251, 242, 0.72)");
+      glow.addColorStop(1, "rgba(255, 251, 242, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(cx - metricsLine.width / 2 - 40, baseline - measured.ascent - 6, metricsLine.width + 80, measured.ascent + 6 + measured.size * 0.34);
+    }
+    ctx.fillStyle = MAROON;
+    ctx.fillText(line, cx, baseline);
+    baseline += measured.lineHeight;
+  });
+  ctx.restore();
+
+  // Hairline with a lotus wheel on each side, under the heading.
+  const ruleY = top + bandHeight;
+  const half = Math.round(bandWidth * 0.18);
+  const rule = ctx.createLinearGradient(cx - half, 0, cx + half, 0);
+  rule.addColorStop(0, "rgba(213, 160, 33, 0)");
+  rule.addColorStop(0.5, "rgba(181, 134, 26, 0.92)");
+  rule.addColorStop(1, "rgba(213, 160, 33, 0)");
+  ctx.fillStyle = rule;
+  ctx.fillRect(cx - half, ruleY, half * 2, Math.max(1, width * 0.0016));
+  drawWheel(ctx, cx - half - 12 * (width / 1200), ruleY + 1, 6 * (width / 1200), GOLD_DEEP, 1.1 * (width / 1200));
+  drawWheel(ctx, cx + half + 12 * (width / 1200), ruleY + 1, 6 * (width / 1200), GOLD_DEEP, 1.1 * (width / 1200));
+
+  const s = width / 1200;
+  return {
+    height: (bandHeight + 10 * s) / height,
+    size: measured.size,
+    lines: measured.lines.length
+  };
+}

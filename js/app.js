@@ -5,28 +5,29 @@ import {
   verifyApproval
 } from "./activation.js";
 import {
-  clearCustomTemplate,
+  clearAiTemplate,
   clearReferencePhoto,
-  defaultRegion,
   getApproval,
   getRequestKey,
   getStyleVariant,
   getTemplateMode,
+  getTitleBox,
   getTitleVariant,
   loadActivationBackup,
-  loadCustomTemplate,
+  loadAiTemplate,
   loadReferencePhoto,
   normalizeRegion,
   readRegion,
   readSetting,
   saveActivationBackup,
-  saveCustomTemplate,
+  saveAiTemplate,
   saveReferencePhoto,
   setApproval,
   setInstallSeen,
   setRequestKey,
   setStyleVariant,
   setTemplateMode,
+  setTitleBox,
   setTitleVariant,
   writeRegion,
   writeSetting
@@ -37,7 +38,6 @@ import {
   blobToBase64,
   canvasToBlob,
   canvasToJpegBlob,
-  detectRegion,
   downloadBlob,
   ensureFont,
   imageFromFile,
@@ -48,8 +48,16 @@ import {
   renderReceipt,
   timestampName
 } from "./render.js";
-import { TITLE_VARIANTS, loadTitleImage, paintPoster, posterAspect } from "./poster.js";
-import { analyzeReference, buildScene, generateBackground, THROTTLE_HINT_MS } from "./imagegen.js";
+import { TITLE_VARIANTS, loadTitleImage, paintAiTopic } from "./poster.js";
+import { buildPrompt, saveChatRequest } from "./imagegen.js";
+import { runChatGptInbox, openChatGpt } from "./chatgpt.js";
+import { detectPlaceholder } from "./detect.js";
+import {
+  bindTitleInteractions,
+  defaultTitleBox,
+  normalizeTitleBox
+} from "./overlay.js";
+import { composeTemplate, prepareTitleBox, bakeTitle } from "./ai.js";
 import { createPdfBlob } from "./pdf.js";
 import {
   PIRITH_LINK_RECT,
@@ -78,18 +86,32 @@ const $ = (id) => document.getElementById(id);
 
 const REF_SLOTS = ["donor", "primary", "secondary"];
 
+/** The ChatGPT sheet is drawn in 3:4 portrait; the stage falls back to it. */
+const SHEET_ASPECT = 3 / 4;
+
+/**
+ * What the user sees on the stage. Everything is derived from it: the preview,
+ * the region overlay, the final render and the saved copy.
+ */
 const state = {
   refs: { donor: null, primary: null, secondary: null },
   titleVariant: getTitleVariant(),
   styleVariant: getStyleVariant(),
-  generated: null,
-  generating: null,
+  /** The ChatGPT sheet as it was received (the final render starts from it). */
+  sheet: null,
+  /** Sheet + extra band, shown on the stage and drawn under the title. */
+  composed: null,
+  sheetBlob: null,
+  isAi: false,
+  /** Where the blessing goes: "heading" (topic painted on top) or "middle". */
+  align: "heading",
+  titleImage: null,
+  titleBox: null,
+  designing: false,
+  designAbort: null,
   requestKey: "",
   approval: "",
   activated: false,
-  templateCanvas: null,
-  isCustom: false,
-  measuredLayout: null,
   region: readRegion(),
   result: null,
   donor: null,
@@ -103,8 +125,8 @@ const state = {
 let toastTimer = null;
 let pdfRefreshTimer = null;
 let modalCleanup = null;
-let dragState = null;
-let regionWorking = null;
+/** Pointer drag/resize binding for the title artwork (created once). */
+let titleBinding = null;
 
 const TRANSFER_COOKIE = "pnm_transfer";
 const ACTIVATION_COOKIE = "pnm_activation";
@@ -132,7 +154,12 @@ if (document.readyState === "loading") {
 }
 
 async function init() {
-  setupStaticEvents();
+  try {
+    setupStaticEvents();
+  } catch (error) {
+    // One missing control must not stop the rest of the screen from working.
+    console.error(error);
+  }
   initInstall({
     onChange: updateInstallButton,
     onInstalled: () => {
@@ -190,15 +217,12 @@ async function init() {
   await editor;
 }
 
-/** Restore the reference photos, then paint the poster once. */
+/** Restore the saved ChatGPT sheet and reference photos. */
 async function startEditor() {
-  // Paint first: the poster only needs the bundled title assets. The saved
-  // reference photos come from IndexedDB, which a locked-down browser can stall
-  // indefinitely, and they must never hold the preview hostage.
   await ensureFont();
+  refreshPromptPreview();
   await loadTemplate();
   await restoreReferences();
-  if (Object.values(state.refs).some(Boolean)) await renderTemplatePreview();
 }
 
 function encodeTransfer(requestKey, approval) {
@@ -429,6 +453,7 @@ async function ensureRequestKey() {
 }
 
 function setupStaticEvents() {
+  window.__pnmHooked = "static";
   $("receiptForm").addEventListener("submit", onGenerate);
   $("copyRequestBtn").addEventListener("click", () => copyText(state.requestKey, "Request Key copy කරන ලදී."));
   $("shareRequestBtn").addEventListener("click", shareRequestKey);
@@ -459,6 +484,15 @@ function setupStaticEvents() {
     input.addEventListener("change", onStylePicked);
   });
   $("editRegionBtn").addEventListener("click", openRegionEditor);
+  $("designBtn").addEventListener("click", designTemplate);
+  $("pasteTemplateBtn").addEventListener("click", pasteTemplate);
+  $("copyPromptBtn").addEventListener("click", copyPrompt);
+  $("openChatGptBtn").addEventListener("click", openChatGptPrompt);
+  $("eventDate").addEventListener("change", () => {
+    refreshPromptPreview();
+    if (state.sheet) schedulePreviewRender();
+  });
+  bindTitleStage();
   $("savePngBtn").addEventListener("click", savePng);
   $("savePdfBtn").addEventListener("click", savePdf);
   $("whatsappBtn").addEventListener("click", shareWhatsApp);
@@ -782,6 +816,7 @@ function updateInstallButton() {
 }
 
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
 /* Topic + reference photos                                            */
 /* ------------------------------------------------------------------ */
 
@@ -790,29 +825,26 @@ function currentTopic() {
 }
 
 /**
- * How much of the placeholder the template's topic heading takes (0-1), so the
- * blessing text is laid out underneath it rather than over it.
+ * How much of the placeholder the topic heading takes. Short topics use one
+ * line, longer ones are wrapped into two, never more than a fifth of the panel.
  */
 function topicRegionRatio() {
-  const layout = state.measuredLayout;
-  if (!layout || state.isCustom) return 0;
-  const place = layout.placeholderBox;
-  const box = layout.topicBox;
-  if (!place || !box || place.height <= 0) return 0;
-  const ratio = (box.y + box.height - place.y + Math.round(10 * layout.scale)) / place.height;
-  return Math.max(0, Math.min(0.9, ratio));
+  const topic = currentTopic();
+  if (!topic) return 0;
+  const lines = topic.length > 34 ? 2 : 1;
+  return Math.min(0.2, lines * 0.075 + 0.05);
 }
 
 function updateTopicCount() {
-  const value = $("eventTopic").value;
-  $("topicCount").textContent = value.length + " / 160";
+  $("topicCount").textContent = $("eventTopic").value.length + " / 160";
 }
 
 function onTopicEdited() {
   updateTopicCount();
   $("topicError").hidden = true;
   $("eventTopic").removeAttribute("aria-invalid");
-  renderTemplatePreview();
+  refreshPromptPreview();
+  if (state.sheet) schedulePreviewRender();
 }
 
 function onTitlePicked(event) {
@@ -820,24 +852,20 @@ function onTitlePicked(event) {
     ? event.target.value
     : "title1";
   setTitleVariant(state.titleVariant);
-  // The title is painted locally, so the AI header stays valid.
-  renderTemplatePreview();
+  // The title is a local overlay, so only the preview has to be repainted.
+  applyTitleVariant();
 }
 
 function onStylePicked(event) {
   state.styleVariant = event.target.value || "serene";
   setStyleVariant(state.styleVariant);
-  // A different style means a different painting; ask again next time.
-  if (state.generated && !state.generating) {
-    state.generated = null;
-    designTemplate({ force: true });
-  }
+  refreshPromptPreview();
 }
 
-function setReference(slot, image, source) {
+function setReference(slot, image, source, blob) {
   const current = state.refs[slot];
   if (current && current.url && current.url.startsWith("blob:")) URL.revokeObjectURL(current.url);
-  state.refs[slot] = { image, url: source };
+  state.refs[slot] = { image, url: source, blob: blob || current && current.blob || null };
   const thumb = $(slot + "Thumb");
   if (thumb) {
     const img = document.createElement("img");
@@ -868,17 +896,14 @@ async function clearReference(slot) {
   const clearBtn = document.querySelector(".ref-clear[data-slot=\"" + slot + "\"]");
   if (clearBtn) clearBtn.hidden = true;
   updatePhotoCount();
+  refreshPromptPreview();
   await clearReferencePhoto(slot);
-  // A different set of photos means a different painting; drop the old one so
-  // the next generate asks the API again.
-  if (slot !== "donor") state.generated = null;
-  await renderTemplatePreview();
 }
 
 function updatePhotoCount() {
   const count = REF_SLOTS.filter((slot) => state.refs[slot]).length;
   $("photoCount").textContent = state.refs.primary
-    ? count + " / 3 අදාළ ඡායාරූප"
+    ? count + " / 3 ඡායාරූප"
     : count + " / 2 අවශ්‍ය";
   $("refsCard").classList.toggle("is-ready", Boolean(state.refs.primary));
 }
@@ -905,15 +930,12 @@ async function onReferencePicked(event) {
     const blob = await normalizeReference(file);
     const source = URL.createObjectURL(blob);
     const image = await loadImage(source);
-    setReference(activeRefSlot, image, source);
+    setReference(activeRefSlot, image, source, blob);
     saveReferencePhoto(activeRefSlot, blob).catch(() => {});
     $("refError").hidden = true;
     $("refsCard").classList.remove("has-error");
-    setBusy(false);
-    await renderTemplatePreview();
+    refreshPromptPreview();
     showToast("ඡායාරූපය එක් කරන ලදී.");
-    // The photos define the template, so ask the free image API for it now.
-    if (state.refs.primary) designTemplate();
   } catch (error) {
     showToast(error.message || "ඡායාරූපය කියවිය නොහැක.");
   } finally {
@@ -923,39 +945,13 @@ async function onReferencePicked(event) {
 }
 
 /**
- * Design the template with the free image API from the reference photos, then
- * redraw the sheet with it. Silent: a failure keeps the local painted template.
- * The public API throttles bursts, so a throttled attempt is retried once after
- * a pause before the local template is kept.
+ * The badge is drawn into the canvas, so the sweep animation would erase it on
+ * the next frame; a plain static overlay keeps the state visible instead.
  */
-async function designTemplate({ force = false } = {}) {
-  if (!state.refs.primary) return null;
-  if (state.generating) return state.generating;
-  const stage = $("templateStage");
-  stage.classList.add("is-generating");
-  try {
-    let image = await refreshGeneratedBackground({ force });
-    if (!image && navigator.onLine !== false && state.refs.primary) {
-      stage.dataset.status = "throttled";
-      await new Promise((resolve) => window.setTimeout(resolve, THROTTLE_HINT_MS));
-      if (!state.generated) image = await refreshGeneratedBackground({ force: true });
-    }
-    if (image) {
-      await renderTemplatePreview();
-      showToast("ඡායාරූපවලට ගැලපෙන template එක සකසන ලදී.");
-    } else if (navigator.onLine === false) {
-      showToast("අන්තර්ජාලය නොමැතිව දේශීය template එක භාවිත වේ.");
-    } else {
-      showToast("AI template එක ලැබුණේ නැත. දේශීය template එක භාවිත වේ.");
-    }
-    return image;
-  } finally {
-    delete stage.dataset.status;
-    stage.classList.remove("is-generating");
-  }
+function setStageBusy(on) {
+  $("templateStage").classList.toggle("is-busy", Boolean(on));
 }
 
-/** Cap the long edge and re-encode so IndexedDB and canvas stay fast on phones. */
 async function normalizeReference(file) {
   const image = await imageFromFile(file);
   const width = image.naturalWidth || image.width;
@@ -982,7 +978,7 @@ async function restoreReferences() {
     try {
       const source = URL.createObjectURL(blob);
       const image = await loadImage(source);
-      setReference(slot, image, source);
+      setReference(slot, image, source, blob);
     } catch (error) {
       // A broken entry is simply treated as empty.
     }
@@ -991,223 +987,311 @@ async function restoreReferences() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Template (built-in generated poster or an uploaded one)             */
+/* The prompt that is sent to ChatGPT                                  */
 /* ------------------------------------------------------------------ */
 
-function isCustomTemplate() {
-  return getTemplateMode() === "custom";
+function currentEventDate() {
+  const field = $("eventDate");
+  return field ? field.value : "";
 }
 
-/** Paint the built-in poster at `width` px (final layout scaled down). */
-async function paintBuiltInPreview(width) {
-  const topic = currentTopic();
-  const titleImage = await loadTitleImage(state.titleVariant);
-  const { canvas, layout, measured } = await paintPoster({
-    topic,
-    titleImage,
-    sidePhoto: state.refs.primary ? state.refs.primary.image : null,
-    bannerPhoto: state.refs.secondary ? state.refs.secondary.image : null,
-    donorPhoto: state.refs.donor ? state.refs.donor.image : null,
-    background: state.generated ? state.generated.image : null,
-    width
+function currentPrompt() {
+  return buildPrompt({ eventDate: currentEventDate() });
+}
+
+function refreshPromptPreview() {
+  const prompt = currentPrompt();
+  $("promptPreview").textContent = prompt;
+  const photos = REF_SLOTS.filter((slot) => state.refs[slot]).length;
+  $("promptMeta").textContent = prompt.length + " අකුරු · ඡායාරූප " + photos;
+  const dateHint = $("eventDateHint");
+  if (dateHint) {
+    dateHint.textContent = currentEventDate()
+      ? "මෙම දිනය ChatGPT prompt එකට වෙනම පේළියක් ලෙස එකතු වේ."
+      : "දිනයක් දුන්නොත් එය directory පතේ ඉංග්‍රීසි අංක ලෙස දිස්වන ආකාරයට prompt එකට එකතු වේ.";
+  }
+}
+
+async function copyPrompt() {
+  const prompt = currentPrompt();
+  await copyText(prompt, "ChatGPT prompt එක copy කරන ලදී. ChatGPT එකේ paste කරන්න.");
+}
+
+function openChatGptPrompt() {
+  const prompt = currentPrompt();
+  saveChatRequest({
+    prompt,
+    eventDate: currentEventDate(),
+    images: REF_SLOTS.filter((slot) => state.refs[slot]),
+    browser: navigator.userAgent
   });
-  return { canvas, layout, measured };
-}
-
-async function loadTemplate() {
-  state.loading = true;
-  try {
-    await loadTemplateInner();
-  } catch (error) {
-    state.loadError = String(error && (error.stack || error.message || error));
-  } finally {
-    state.loading = false;
-  }
-}
-
-async function loadTemplateInner() {
-  if (isCustomTemplate()) {
-    const blob = await loadCustomTemplate();
-    if (blob) {
-      let url = "";
-      try {
-        url = URL.createObjectURL(blob);
-        const image = await loadImage(url);
-        state.templateCanvas = rasterizeTemplate(image, false);
-        state.isCustom = true;
-        state.region = readRegion();
-        renderTemplatePreview();
-        return;
-      } catch (error) {
-        state.templateCanvas = null;
-      } finally {
-        if (url) URL.revokeObjectURL(url);
-      }
-    }
-  }
-  if (getTemplateMode() === "custom") setTemplateMode("builtin");
-  state.isCustom = false;
-  await renderTemplatePreview();
-}
-
-let previewRenderToken = 0;
-
-/**
- * The built-in poster is painted at final resolution (1600 px wide) as a data
- * URL, so the preview and render.js use exactly the same pixels; the DOM canvas
- * only ever draws a downscaled copy. Low-memory browsers can fail to allocate
- * the large canvas, so progressively smaller widths are tried.
- */
-async function paintTemplateDataUrl() {
-  for (const width of [1600, 1280, 1000]) {
-    const painted = await paintBuiltInPreview(width);    const url = painted.canvas.toDataURL("image/png");
-    const image = await loadImage(url);
-    const canvas = document.createElement("canvas");
-    canvas.width = image.naturalWidth || image.width;
-    canvas.height = image.naturalHeight || image.height;
-    canvas.getContext("2d").drawImage(image, 0, 0);
-    return { canvas, region: painted.layout.region, measured: painted.measured, layout: painted.layout };
-  }
-  throw new Error("පෝස්ටරය සෑදීමට නොහැක");
-}
-
-async function renderTemplatePreview() {
-  const canvas = $("templatePreview");
-  const token = ++previewRenderToken;
-  $("templateStage").classList.toggle("is-generating", Boolean(state.generating));
-  if (!isCustomTemplate()) {
-    try {
-      const painted = await paintTemplateDataUrl();
-      if (token !== previewRenderToken) return;
-      state.templateCanvas = painted.canvas;
-      state.region = painted.region;
-      state.measured = painted.measured;
-      state.measuredLayout = painted.layout;
-      drawPreviewCanvas(canvas, painted.canvas);
-      if (state.generating) paintGeneratingBadge(canvas, painted.layout);
-      updateRegionOverlay();
-      updateTemplateMeta();
-      return;
-    } catch (error) {
-      // Fall through to a static preview below.
-    }
-  }
-  if (!state.templateCanvas) {
-    canvas.width = 600;
-    canvas.height = Math.round(600 / posterAspect());
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#FFF6E4";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!openChatGpt(prompt)) {
+    copyPrompt();
+    showToast("ChatGPT විවෘත කළ නොහැක. Prompt එක copy කළා; ChatGPT එකේ paste කරන්න.");
     return;
   }
-  drawPreviewCanvas(canvas, state.templateCanvas);
-  updateRegionOverlay();
-  updateTemplateMeta();
-}
-
-function drawPreviewCanvas(target, source) {
-  const preview = previewCanvas(source, 900);
-  target.width = preview.width;
-  target.height = preview.height;
-  const ctx = target.getContext("2d");
-  ctx.drawImage(preview, 0, 0);
-}
-
-function paintGeneratingBadge(canvas, layout) {
-  const ctx = canvas.getContext("2d");
-  const scale = canvas.width / layout.width;
-  const box = layout.placeholderBox;
-  const x = box.x * scale;
-  const y = box.y * scale;
-  const width = box.width * scale;
-  const height = box.height * scale;
-  ctx.save();
-  ctx.fillStyle = "rgba(255, 250, 236, 0.82)";
-  ctx.fillRect(x, y, width, height);
-  ctx.fillStyle = "#7A5B3E";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "600 " + Math.max(10, Math.round(width * 0.042)) + "px \"Noto Serif Sinhala\", Georgia, serif";
-  ctx.fillText("ලස්සන template එක සකසමින්...", x + width / 2, y + height / 2);
-  ctx.restore();
+  setDesignStatus("ChatGPT විවෘත විය. එහි prompt එක paste කර, ඡායාරූප 3 ද අමුණන්න. පත සාදාගත් පසු මෙම app එකට ආපසු එන්න.", "info");
 }
 
 /* ------------------------------------------------------------------ */
-/* Free image generation (optional header painting)                    */
+/* ChatGPT template (the whole sheet is made by ChatGPT)               */
 /* ------------------------------------------------------------------ */
 
 /**
- * Ask the free, keyless image API for a Buddhist header painting described
- * from the reference photos. Never throws: a failure keeps the painted header.
+ * Hand the brief and the photos to the ChatGPT app, then take the sheet it
+ * paints straight into the preview. The bridge is optional: when it is not
+ * available the exact prompt is kept locally and the screenshot can be
+ * pasted/uploaded, which produces the same sheet.
  */
-async function refreshGeneratedBackground({ force = false } = {}) {
-  if (!state.refs.primary && !state.refs.secondary) return null;
-  if (state.generating) return state.generating;
-  if (!force && state.generated && state.generated.signature === generatedSignature()) {
-    return state.generated.image;
+async function designTemplate() {
+  if (state.designing) return null;
+  const topic = currentTopic();
+  const name = $("donorName").value.trim();
+  const donation = $("donation").value.trim();
+  let valid = true;
+  if (!topic) {
+    setFieldError("eventTopic", "topicError", "පින්කම / ඉදිකිරීමේ මාතෘකාව ඇතුළත් කරන්න.");
+    valid = false;
   }
-  state.generating = (async () => {
-    try {
-      const signature = generatedSignature();
-      const analyses = [];
-      for (const slot of ["primary", "secondary"]) {
-        const ref = state.refs[slot];
-        if (ref) analyses.push(await analyzeReference(ref.image));
+  if (!name) {
+    setFieldError("donorName", "nameError", "දායකයාගේ නම ඇතුළත් කරන්න.");
+    valid = false;
+  }
+  if (!donation) {
+    setFieldError("donation", "donationError", "දායකත්වය ඇතුළත් කරන්න.");
+    valid = false;
+  }
+  if (!state.refs.primary) {
+    $("refError").textContent = "පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපයක් (2 වැනි කොටුව) අවශ්‍යයි.";
+    $("refError").hidden = false;
+    $("refsCard").classList.add("has-error");
+    valid = false;
+  }
+  if (!valid) {
+    const target = !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : $("refsCard");
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const focusTarget = !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
+    if (focusTarget) focusTarget.focus({ preventScroll: true });
+    return null;
+  }
+
+  const prompt = currentPrompt();
+  saveChatRequest({
+    prompt,
+    eventDate: currentEventDate(),
+    images: REF_SLOTS.filter((slot) => state.refs[slot]),
+    browser: navigator.userAgent
+  });
+  setDesignBusy(true);
+  state.designing = true;
+  const controller = new AbortController();
+  state.designAbort = controller;
+  try {
+    setDesignStatus("ඡායාරූප ChatGPT ට යවමින්...", "info");
+    const result = await runChatGptInbox({
+      prompt,
+      files: referenceFiles(),
+      signal: controller.signal,
+      onStatus: (status) => {
+        if (status.phase === "waiting") {
+          setDesignStatus("ChatGPT පත සාදමින්... " + chatPhaseLabel(status), "info");
+        } else {
+          setDesignStatus(chatPhaseLabel(status), "info");
+        }
       }
-      const scene = buildScene(analyses, { full: false });
-      const image = await generateBackground({
-        scene,
-        style: state.styleVariant,
-        width: 1536,
-        height: 512
-      });
-      if (!image) {
-        // Keep an earlier painting that still matches what is on screen.
-        if (state.generated && state.generated.signature !== signature) state.generated = null;
-        return null;
-      }
-      state.generated = { image, signature, at: Date.now(), scene };
-      return image;
-    } catch (error) {
+    });
+    setDesignStatus("ChatGPT පත ලැබුණි. පෙරදසුනට එකතු කරමින්...", "info");
+    await applyGeneratedTemplate(result.dataUrl);
+    setDesignStatus("ChatGPT පත සාදන ලදී. title එක අවශ්‍ය තැනට ඇදගෙන ලොකු/කුඩා කරන්න.", "done");
+    showToast("ChatGPT පත සාදන ලදී.");
+    return state.sheet;
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      setDesignStatus("පත සෑදීම නතර කරන ලදී.", "info");
       return null;
-    } finally {
-      state.generating = null;
     }
-  })();
-  return state.generating;
+    // Any bridge failure stops at the same place: the brief is already saved so
+    // the user can finish the sheet in ChatGPT and paste the screenshot.
+    saveChatRequest({
+      prompt,
+      eventDate: currentEventDate(),
+      images: REF_SLOTS.filter((slot) => state.refs[slot]),
+      browser: navigator.userAgent
+    });
+    setDesignStatus(designErrorText(error), "error");
+    return null;
+  } finally {
+    state.designing = false;
+    state.designAbort = null;
+    setDesignBusy(false);
+  }
 }
 
-function generatedSignature() {
-  return [
-    state.titleVariant,
-    state.styleVariant,
-    currentTopic(),
-    REF_SLOTS.filter((slot) => state.refs[slot]).join(",")
-  ].join("|");
+function referenceFiles() {
+  return REF_SLOTS
+    .map((slot) => state.refs[slot] && state.refs[slot].blob)
+    .filter(Boolean)
+    .map((blob, index) => new File([blob], "reference-" + (index + 1) + ".jpg", { type: blob.type || "image/jpeg" }));
 }
 
-function setGenerateBusy(on) {
-  $("generateBtn").disabled = Boolean(on) || state.busy;
-  $("generateBtn").classList.toggle("is-working", Boolean(on));
-  $("generateBtnText").textContent = on ? "Template එක සකසමින්..." : "පුණ්‍යානුමෝදනා පත සාදන්න";
-  document.body.classList.toggle("is-generating", Boolean(on));
+function chatPhaseLabel(status) {
+  switch (status.phase) {
+    case "connect":
+      return "ChatGPT app එක සම්බන්ධ කරමින්...";
+    case "tab":
+      return "ChatGPT විවෘත වන තුරු බලා සිටී...";
+    case "compose":
+      return "ChatGPT විවෘත කරමින්...";
+    case "typing":
+      return status.attached && status.attached.length
+        ? "ඡායාරූප " + status.attached.length + "ක් අමුණා, prompt එක ලියමින්..."
+        : "prompt එක ChatGPT box එකට ලියමින්...";
+    case "waiting": {
+      const seconds = Math.max(0, Math.round((status.elapsed || 0) / 1000));
+      return seconds > 2 ? "ChatGPT පත සාදමින්... " + seconds + "s" : "ChatGPT පත සාදමින්...";
+    }
+    default:
+      return "ChatGPT සමඟ කටයුතු කරමින්...";
+  }
 }
 
-function updateRegionOverlay() {
-  const overlay = $("regionOverlay");
-  const region = normalizeRegion(state.region || DEFAULT_REGION);
-  overlay.style.left = (region.left * 100) + "%";
-  overlay.style.top = (region.top * 100) + "%";
-  overlay.style.width = ((region.right - region.left) * 100) + "%";
-  overlay.style.height = ((region.bottom - region.top) * 100) + "%";
-  overlay.classList.toggle("is-tight", region.right - region.left < 0.35);
+function designErrorText(error) {
+  if (!error) return "පත සෑදීමේ දෝෂයක්.";
+  const reason = error.message || String(error);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return "අන්තර්ජාලය නොමැත. ChatGPT app එකට යා නොහැක. Prompt එක copy කර ChatGPT app එකේම පත සාදා, screenshot එක paste කරන්න.";
+  }
+  return reason + " Prompt එක copy කර ChatGPT app එකේම පත සාදා, screenshot එක \"Screenshot paste\" මගින් එක් කළ හැක.";
 }
 
-function updateTemplateMeta() {
-  if (!state.templateCanvas) return;
-  const name = state.isCustom ? "ඔබගේ template එක" : "සාමාන්‍ය පෝස්ටරය";
-  $("templateName").textContent = name;
-  $("templateSize").textContent = state.templateCanvas.width + " × " + state.templateCanvas.height + " px";
+function setDesignStatus(message, kind) {
+  const status = $("designStatus");
+  status.textContent = message || "";
+  status.className = "design-status" + (kind ? " is-" + kind : "");
+}
+
+function setDesignBusy(on) {
+  $("designBtn").disabled = Boolean(on);
+  $("designBtn").classList.toggle("is-working", Boolean(on));
+  $("designBtnText").textContent = on ? "ChatGPT පත සාදමින්..." : "ChatGPT එකෙන් පත සාදන්න";
+  setStageBusy(on);
+  if (on) setDesignStatus("", "info");
+}
+
+function loadImageElement(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("ChatGPT ලබා දුන් රූපය කියවිය නොහැක."));
+    image.src = dataUrl;
+  });
+}
+
+/** Lay the new artwork out and find the empty panel the blessing goes into. */
+async function loadSheetFromSource(source) {
+  const image = await loadImageElement(source);
+  window.__pnmSteps += "img ";
+  if (!image.naturalWidth) throw new Error("රූපය හිස්ය.");
+  const raw = rasterizeTemplate(image, false);
+  window.__pnmSteps += "raster ";
+  const found = detectPlaceholder(raw);
+  window.__pnmSteps += "detect ";
+  const composed = composeTemplate(raw, found);
+  window.__pnmSteps += "compose:" + composed.canvas.width + "x" + composed.canvas.height + " ";
+  const canvas = composed.canvas;
+  const blob = await canvasToBlob(canvas, "image/jpeg", 0.94);
+  window.__pnmSteps += "blob:" + (blob ? blob.size : "null") + " ";
+  return {
+    canvas,
+    region: normalizeRegion(composed.region),
+    align: composed.band > 0 || found.found ? "heading" : "middle",
+    detected: Boolean(found && found.found),
+    found: canvas,
+    blob
+  };
+}
+
+async function applyGeneratedTemplate(source) {
+  setBusy(true, "ChatGPT පත මෙම app එකට ගනිමින්...");
+  try {
+    window.__pnmSteps = (window.__pnmSteps || "") + "src ";
+    const sheet = await loadSheetFromSource(source);
+    window.__pnmSteps += "sheet ";
+    await commitSheet(sheet);
+    window.__pnmSteps += "commit ";
+    showToast("ChatGPT පත පෙරදසුනට එකතු විය.");
+    return sheet;
+  } catch (error) {
+    window.__pnmError = (error && error.stack) || String(error);
+    const message = error.message || "පත ගැනීමට නොහැක.";
+    setDesignStatus(message, "error");
+    showToast(message);
+    return null;
+  } finally {
+    window.__pnmSteps = (window.__pnmSteps || "") + "finally ";
+    setBusy(false);
+  }
+}
+
+async function commitSheet(sheet) {
+  state.sheet = sheet.canvas;
+  state.composed = sheet.canvas;
+  state.region = sheet.region;
+  state.align = sheet.align;
+  state.isCustom = false;
+  state.isAi = true;
+  state.sheetBlob = sheet.blob;
+  window.__pnmSteps += "save: ";
+  const saved = await saveAiTemplate(sheet.blob);
+  window.__pnmSteps += "saved(" + saved + ") ";
+  if (saved) setTemplateMode("ai");
+  window.__pnmSteps += "mode ";
+  const titleImage = await loadTitleImage(state.titleVariant);
+  window.__pnmSteps += "title ";
+  state.titleImage = titleImage;
+  state.titleBox = prepareTitleBox(titleImage, getTitleBox());
+  writeRegion(state.region);
+  window.__pnmSteps += "region ";
+  syncStageState();
+  await renderTemplatePreview();
+  window.__pnmSteps += "preview ";
+  showTitleLayer(true);
+  window.__pnmSteps += "layer ";
+}
+
+/** The stage shows artwork only while a sheet is loaded; one place decides. */
+function syncStageState() {
+  const stage = $("templateStage");
+  if (!stage) return;
+  stage.classList.toggle("has-sheet", Boolean(state.sheet));
+}
+
+async function loadAiSheetFromStore() {
+  let blob = null;
+  try {
+    blob = await loadAiTemplate();
+  } catch (error) {
+    return false;
+  }
+  if (!blob) return false;
+  try {
+    const source = URL.createObjectURL(blob);
+    const image = await loadImage(source);
+    URL.revokeObjectURL(source);
+    const saved = state.region || readRegion();
+    state.sheet = rasterizeTemplate(image, false);
+    state.composed = state.sheet;
+    state.region = normalizeRegion(saved);
+    state.align = state.region.top > 0.16 ? "heading" : "middle";
+    const titleImage = await loadTitleImage(state.titleVariant);
+    state.titleImage = titleImage;
+    state.titleBox = prepareTitleBox(titleImage, getTitleBox());
+    state.isAi = true;
+    syncStageState();
+    return true;
+  } catch (error) {
+    return false;
+  }
 }
 
 async function onTemplatePicked(event) {
@@ -1219,108 +1303,452 @@ async function onTemplatePicked(event) {
     input.value = "";
     return;
   }
-  setBusy(true, "Template එක සකසමින්...");
   try {
-    const image = await imageFromFile(file);
-    const canvas = rasterizeTemplate(image, false);
-    const detected = detectRegion(canvas);
-    const blob = await canvasToBlob(canvas, "image/png");
-    const saved = await saveCustomTemplate(blob);
-    if (saved) setTemplateMode("custom");
-    state.templateCanvas = canvas;
-    state.isCustom = true;
-    state.region = detected;
-    writeRegion(detected);
-    await renderTemplatePreview();
-    showToast(saved
-      ? "Template එක සුරකින ලදී. පෙළ ස්ථානය අවශ්‍ය නම් සකසන්න."
-      : "Template එක මෙම session එකේ පමණි; browser storage අවහිරයි.");
+    window.__pnmPicked = (window.__pnmPicked || 0) + 1;
+    const source = await readAsDataUrl(file);
+    await applyGeneratedTemplate(source);
   } catch (error) {
-    showToast(error.message || "Template එක load කිරීමට නොහැක.");
+    setDesignStatus(error.message || "පත කියවිය නොහැක.", "error");
   } finally {
     input.value = "";
-    setBusy(false);
   }
+}
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("ගොනුව කියවිය නොහැක."));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Take the ChatGPT screenshot straight from the clipboard. */
+async function pasteTemplate() {
+  setBusy(true, "Clipboard එක බලමින්...");
+  const types = [];
+  try {
+    if (navigator.clipboard && navigator.clipboard.read) {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((value) => value.startsWith("image/"));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        if (blob) types.push(blob);
+      }
+    }
+  } catch (error) {
+    // Fall through to the paste event handler below.
+  }
+  setBusy(false);
+  if (!types.length) {
+    showToast("Clipboard එකේ රූපයක් නැත, හෝ අවසරය නැත. Side panel එකේ ඇති පෙට්ටියට screenshot එක paste කරන්න.");
+    openPasteBox();
+    return;
+  }
+  const source = await readAsDataUrl(types[0]);
+  await applyGeneratedTemplate(source);
+}
+
+/** A large box that accepts a Ctrl/⌘+V paste of the ChatGPT screenshot. */
+function openPasteBox() {
+  const html = [
+    "<p class=\"eyebrow\">ChatGPT පත</p>",
+    "<h2>Screenshot එක paste කරන්න</h2>",
+    "<p class=\"modal-lede\">ChatGPT එකේ සාදාගත් පත screenshot කරගෙන, මෙම කොටුවේ ඇතුළත paste කරන්න. පසුව app එක හිස් තැන ස්වයංක්‍රීයව හඳුනාගනී.</p>",
+    "<div id=\"pasteDrop\" class=\"paste-drop\" tabindex=\"0\">",
+    "<span aria-hidden=\"true\">⇩</span>",
+    "<p>මෙතන Ctrl + V (හෝ ⌘ + V) ඔබන්න</p>",
+    "<small>රූපයක් තිබෙනාවද? එසේ නම් පහළ බොත්තමෙන් ගොනුවක් තෝරන්න.</small>",
+    "</div>",
+    "<div class=\"modal-actions\"><button class=\"btn btn-quiet\" data-close>වසන්න</button>",
+    "<button class=\"btn btn-primary\" id=\"pastePickBtn\">ගොනුවක් තෝරන්න</button></div>"
+  ].join("");
+  const modal = openModal(html, { wide: true });
+  const drop = $("pasteDrop");
+  const use = async (blob) => {
+    modal.close();
+    if (!blob) return;
+    const source = await readAsDataUrl(blob);
+    await applyGeneratedTemplate(source);
+  };
+  const onPaste = (event) => {
+    const items = event.clipboardData ? event.clipboardData.items : [];
+    for (const item of items) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        event.preventDefault();
+        use(item.getAsFile());
+        return;
+      }
+    }
+  };
+  const onDrop = (event) => {
+    event.preventDefault();
+    drop.classList.remove("is-over");
+    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+    if (file) use(file);
+  };
+  drop.addEventListener("paste", onPaste);
+  drop.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    drop.classList.add("is-over");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("is-over"));
+  drop.addEventListener("drop", onDrop);
+  document.addEventListener("paste", onPaste);
+  $("pastePickBtn").addEventListener("click", () => $("templateInput").click());
+  window.setTimeout(() => drop.focus({ preventScroll: true }), 60);
 }
 
 async function resetTemplate() {
-  await clearCustomTemplate();
+  await clearAiTemplate();
+  state.sheet = null;
+  state.composed = null;
+  state.sheetBlob = null;
+  state.isAi = false;
+  state.titleImage = null;
   setTemplateMode("builtin");
-  state.region = defaultRegion();
-  writeRegion(state.region);
-  await loadTemplate();
-  showToast("සාමාන්‍ය පෝස්ටරය යොදා ගන්නා ලදී.");
+  syncStageState();
+  showTitleLayer(false);
+  renderTemplatePreview();
+  showToast("ChatGPT පත ඉවත් කරන ලදී. නැවත සාදන්න.");
 }
 
-function openRegionEditor() {
-  if (!state.templateCanvas) {
-    showToast("පළමුව template එක load කරන්න.");
+/* ------------------------------------------------------------------ */
+/* Preview: the ChatGPT sheet + the draggable title                    */
+/* ------------------------------------------------------------------ */
+
+let previewRenderToken = 0;
+let previewTimer = 0;
+
+function schedulePreviewRender() {
+  window.clearTimeout(previewTimer);
+  previewTimer = window.setTimeout(() => {
+    renderTemplatePreview();
+  }, 160);
+}
+
+async function loadTemplate() {
+  try {
+    if (await loadAiSheetFromStore()) await renderTemplatePreview();
+  } catch (error) {
+    state.sheet = null;
+  }
+}
+
+/** Paint the stage: the sheet, the topic heading, the blessing, the title. */
+function paintStage(ctx, width, height, { outline = false, text = null } = {}) {
+  const topic = currentTopic();
+  if (topic) {
+    paintAiTopic(ctx, state.region, topic, {
+      width,
+      height,
+      align: state.align === "middle" ? "middle" : "top",
+      backdrop: state.align === "middle"
+    });
+  }
+  if (text) {
+    const region = normalizeRegion(state.region);
+    const padY = Math.round(height * 0.01);
+    const heading = Math.round((region.bottom - region.top) * height * topicRegionRatio());
+    const box = {
+      x: region.left * width,
+      y: region.top * height + padY + heading,
+      width: (region.right - region.left) * width,
+      height: (region.bottom - region.top) * height - padY * 2 - heading
+    };
+    ctx.save();
+    ctx.fillStyle = "rgba(74, 33, 16, 0.55)";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const size = Math.max(10, Math.round(Math.min(box.width / 26, box.height / 14)));
+    ctx.font = '400 ' + size + 'px "Noto Serif Sinhala", serif';
+    ctx.fillText("පුණ්‍යානුමෝදනා ඡේදය මෙහි ලියැවේ", box.x + box.width / 2, box.y + box.height / 2);
+    ctx.restore();
+  }
+  if (state.titleImage && state.titleBox) {
+    bakeTitle(ctx, state.titleImage, state.titleBox, width, height, { outline });
+  }
+}
+
+async function renderTemplatePreview() {
+  const canvas = $("templatePreview");
+  const token = ++previewRenderToken;
+  if (!state.sheet) {
+    canvas.width = 600;
+    canvas.height = Math.round(600 / SHEET_ASPECT);
+    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    syncStageState();
+    showTitleLayer(false);
+    updateTemplateMeta();
     return;
   }
-  const preview = previewCanvas(state.templateCanvas, 1000);
-  const html = [
-    "<p class=\"eyebrow\">පෙළ ස්ථානය</p>",
-    "<h2>පෙළ තබන කොටුව සකසන්න</h2>",
-    "<p class=\"modal-lede\">කොටුව ඇතුළතින් අදින්න. මුල් කොන් 4න් ප්‍රමාණය වෙනස් කරන්න. පෙළ මෙම කොටුව තුළම රැඳේ.</p>",
-    "<div class=\"region-stage\"><canvas id=\"regionCanvas\"></canvas>",
-    "<div id=\"regionBox\" class=\"region-box\">",
-    "<span class=\"region-label\">පෙළ</span>",
-    "<i class=\"region-handle nw\" data-handle=\"nw\"></i>",
-    "<i class=\"region-handle ne\" data-handle=\"ne\"></i>",
-    "<i class=\"region-handle sw\" data-handle=\"sw\"></i>",
-    "<i class=\"region-handle se\" data-handle=\"se\"></i>",
-    "</div></div>",
-    "<p class=\"hint\">උඩ/පහළ හෝ දකුණ/වම අදින්න. සුරකින්න ඔබන විට මෙම ස්ථානය මතක තබා ගනී.</p>",
-    "<div class=\"modal-actions\"><button class=\"btn btn-quiet\" data-close>අවලංගු</button><button class=\"btn btn-primary\" id=\"saveRegionBtn\">සුරකින්න</button></div>"
-  ].join("");
-  const modal = openModal(html, { wide: true });
-  const canvas = $("regionCanvas");
+  await ensureFont();
+  syncStageState();
+  const preview = previewCanvas(state.sheet, 900);
+  if (token !== previewRenderToken) return;
   canvas.width = preview.width;
   canvas.height = preview.height;
-  canvas.getContext("2d").drawImage(preview, 0, 0);
-  regionWorking = { ...normalizeRegion(state.region || DEFAULT_REGION) };
-  const box = $("regionBox");
-  const stage = canvas.parentElement;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(preview, 0, 0);
+  // The topic heading is painted at the top of the empty panel, so the user can
+  // see where the blessing will start before the text is generated.
+  paintStage(ctx, canvas.width, canvas.height, { outline: true });
+  positionTitleLayer();
+  updateTemplateMeta();
+  if (state.result) markResultStale();
+}
+
+function positionTitleLayer() {
+  if (!state.sheet || !state.titleBox) {
+    showTitleLayer(false);
+    return;
+  }
+  chooseTitleBoxSize();
+  const box = $("titleBox");
+  const stage = $("templateStage");
+  const canvas = $("templatePreview");
+  const stageRect = stage.getBoundingClientRect();
+  const canvasRect = canvas.getBoundingClientRect();
+  if (!stageRect.width) return;
+  const left = canvasRect.left - stageRect.left;
+  const top = canvasRect.top - stageRect.top;
+  box.style.left = (left + state.titleBox.x * canvasRect.width) + "px";
+  box.style.top = (top + state.titleBox.y * canvasRect.height) + "px";
+  box.style.width = (state.titleBox.w * canvasRect.width) + "px";
+  box.style.transform = "rotate(" + (Number(state.titleBox.rotation) || 0) + "deg)";
+  box.style.transformOrigin = "0 0";
+}
+
+/**
+ * The preview shows the sheet itself; the embedded element gets the artwork
+ * scaled to the same box the canvas drew.
+ */
+function chooseTitleBoxSize() {
+  const box = $("titleBox");
+  if (box && state.titleBox) {
+    box.style.transformOrigin = "0 0";
+    box.style.aspectRatio = String(1 / (state.titleBox.aspect || (319 / 1331)));
+  }
+}
+
+function showTitleLayer(visible) {
+  const layer = $("titleLayer");
+  if (!layer) return;
+  layer.hidden = !visible;
+  if (!visible) return;
+  applyTitleVariant();
+  positionTitleLayer();
+}
+
+async function applyTitleVariant() {
+  const image = await loadTitleImage(state.titleVariant);
+  state.titleImage = image;
+  if (!state.sheet) return;
+  state.titleBox = prepareTitleBox(image, state.titleBox || getTitleBox());
+  const thumb = $("titleBoxImage");
+  if (thumb) thumb.src = TITLE_VARIANTS.find((item) => item.id === state.titleVariant).src;
+  await renderTemplatePreview();
+}
+
+/** Pointer drag/resize for the title on the stage. Safe to call twice. */
+function bindTitleStage() {
+  if (titleBinding) return;
+  const box = $("titleBox");
+  if (!box) return;
+  const stage = $("templateStage");
+  if (!stage) return;
+  titleBinding = bindTitleInteractions(box, { element: box }, {
+    getBox: () => state.titleBox,
+    stageAspect: () => {
+      const rect = stage.getBoundingClientRect();
+      return rect.width ? rect.height / rect.width : SHEET_ASPECT;
+    },
+    commit: (next) => {
+      state.titleBox = prepareTitleBox(state.titleImage, next);
+      positionTitleLayer();
+      drawPreviewTitleOnly();
+    }
+  });
+  let commitTimer = 0;
+  window.addEventListener("pointerup", () => {
+    if (!state.titleBox || !state.sheet) return;
+    const saved = normalizeTitleBox(state.titleBox);
+    if (!saved) return;
+    setTitleBox(saved);
+    window.clearTimeout(commitTimer);
+    commitTimer = window.setTimeout(() => renderTemplatePreview(), 120);
+  });
+  rotateTitle(-3, $("rotateLeftBtn"));
+  rotateTitle(3, $("rotateRightBtn"));
+  const resetBtn = $("resetTitleBtn");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      state.titleBox = prepareTitleBox(state.titleImage, defaultTitleBox());
+      setTitleBox(normalizeTitleBox(state.titleBox));
+      afterTitleChange();
+    });
+  }
+  window.addEventListener("resize", () => {
+    positionTitleLayer();
+  });
+}
+
+function rotateTitle(delta, button) {
+  if (!button) return;
+  button.addEventListener("click", () => {
+    if (!titleBinding || !state.sheet) return;
+    titleBinding.rotate(delta);
+    afterTitleChange();
+  });
+}
+
+function afterTitleChange() {
+  positionTitleLayer();
+  renderTemplatePreview();
+}
+
+/** Re-draw the stage while dragging the title: cheap, no heading refit. */
+function drawPreviewTitleOnly() {
+  const canvas = $("templatePreview");
+  if (!canvas || !state.sheet) return;
+  const base = previewCanvas(state.sheet, 900);
+  canvas.width = base.width;
+  canvas.height = base.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(base, 0, 0);
+  paintStage(ctx, canvas.width, canvas.height, { outline: true });
+}
+
+function updateRegionOverlay() {
+  const overlay = $("regionOverlay");
+  if (!overlay) return;
+  const region = normalizeRegion(state.region || DEFAULT_REGION);
+  overlay.style.left = (region.left * 100) + "%";
+  overlay.style.top = (region.top * 100) + "%";
+  overlay.style.width = ((region.right - region.left) * 100) + "%";
+  overlay.style.height = ((region.bottom - region.top) * 100) + "%";
+  overlay.classList.toggle("is-small", region.right - region.left < 0.35 || region.bottom - region.top < 0.2);
+}
+
+function updateTemplateMeta() {
+  if (!state.sheet) {
+    $("templateName").textContent = "පතක් නැත";
+    $("templateSize").textContent = "";
+    $("titleMeta").textContent = "";
+    return;
+  }
+  $("templateName").textContent = "ChatGPT පත";
+  $("templateSize").textContent = state.sheet.width + " × " + state.sheet.height + " px";
+  const box = state.titleBox;
+  const target = TITLE_VARIANTS.find((item) => item.id === state.titleVariant);
+  $("titleMeta").textContent = target
+    ? target.id + " · title " + Math.round((box ? box.w : 0) * 100) + "% විස්තාරය"
+    : "";
+}
+
+function markResultStale() {
+  state.result = null;
+  state.pngBlob = null;
+  state.pdfBlob = null;
+  $("resultView").hidden = true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Manual: mark where the blessing goes on the ChatGPT sheet           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Every ChatGPT sheet is different, so the app finds the empty panel itself.
+ * When the design has no obvious empty area the user draws the box here on the
+ * stage, which is the same artwork that will be printed.
+ */
+function openRegionEditor() {
+  if (!state.sheet) {
+    showToast("පළමුව ChatGPT එකෙන් පතක් සාදාගන්න.");
+    return;
+  }
+  let working = normalizeRegion(state.region || DEFAULT_REGION);
+  const html = [
+    "<p class=\"eyebrow\">පෙළ ස්ථානය</p>",
+    "<h2>පුණ්‍යානුමෝදනා ඡේදය ලියැවෙන තැන</h2>",
+    "<p class=\"modal-lede\">පතේ හිස් තැන මත ඇදගෙන, ඡේදයට අවශ්‍ය තරම් ඉඩ තියෙන පරිදි පෙට්ටිය සකසන්න. මෙය සවි කළ පසු ඡේදය එතනම ලියැවේ.</p>",
+    "<div class=\"region-editor\" id=\"regionEditor\">",
+    "<canvas id=\"regionEditorCanvas\" aria-label=\"පත\"></canvas>",
+    "<div class=\"region-box\" id=\"regionEditorBox\" data-grip=\"move\" aria-label=\"පෙළ ස්ථානය\">",
+    "<i class=\"region-grip\" data-grip=\"nw\"></i><i class=\"region-grip\" data-grip=\"ne\"></i>",
+    "<i class=\"region-grip\" data-grip=\"sw\"></i><i class=\"region-grip\" data-grip=\"se\"></i>",
+    "</div>",
+    "</div>",
+    "<p class=\"field-hint\" id=\"regionHint\"></p>",
+    "<div class=\"modal-actions\">",
+    "<button class=\"btn btn-quiet\" data-close>අවලංගු</button>",
+    "<button class=\"btn btn-quiet\" id=\"resetRegionBtn\">මුල් තැනට</button>",
+    "<button class=\"btn btn-primary\" id=\"saveRegionBtn\">සුරකින්න</button>",
+    "</div>"
+  ].join("");
+  const modal = openModal(html, { wide: true });
+  const canvas = $("regionEditorCanvas");
+  const box = $("regionEditorBox");
+  const hint = $("regionHint");
   const paint = () => {
-    box.style.left = (regionWorking.left * 100) + "%";
-    box.style.top = (regionWorking.top * 100) + "%";
-    box.style.width = ((regionWorking.right - regionWorking.left) * 100) + "%";
-    box.style.height = ((regionWorking.bottom - regionWorking.top) * 100) + "%";
+    const size = previewCanvas(state.sheet, 640);
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(size, 0, 0);
+    if (state.titleImage && state.titleBox) {
+      bakeTitle(ctx, state.titleImage, state.titleBox, canvas.width, canvas.height, { outline: false });
+    }
+    const rect = canvas.getBoundingClientRect();
+    box.style.left = (canvas.offsetLeft + working.left * rect.width) + "px";
+    box.style.top = (canvas.offsetTop + working.top * rect.height) + "px";
+    box.style.width = ((working.right - working.left) * rect.width) + "px";
+    box.style.height = ((working.bottom - working.top) * rect.height) + "px";
+    hint.textContent = "පෙට්ටිය: " + Math.round(working.left * 100) + "%, " + Math.round(working.top * 100) +
+      "% සිට " + Math.round(working.right * 100) + "%, " + Math.round(working.bottom * 100) + "%";
   };
   paint();
-  box.addEventListener("pointerdown", (event) => {
-    if (event.button != null && event.button !== 0) return;
-    const handle = event.target && event.target.dataset ? event.target.dataset.handle : "";
-    dragState = {
-      handle: handle || "move",
-      startX: event.clientX,
-      startY: event.clientY,
-      start: { ...regionWorking }
-    };
-    box.setPointerCapture(event.pointerId);
+  const editor = $("regionEditor");
+  let drag = null;
+  editor.addEventListener("pointerdown", (event) => {
+    const handle = event.target.dataset.grip || (event.target === box ? "move" : null);
+    if (!handle) return;
+    drag = { handle, startX: event.clientX, startY: event.clientY, start: { ...working } };
+    editor.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
-  box.addEventListener("pointermove", (event) => {
-    if (!dragState) return;
-    const rect = stage.getBoundingClientRect();
+  editor.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const dx = (event.clientX - dragState.startX) / rect.width;
-    const dy = (event.clientY - dragState.startY) / rect.height;
-    regionWorking = resizeRegion(dragState.start, dragState.handle, dx, dy);
+    const dx = (event.clientX - drag.startX) / rect.width;
+    const dy = (event.clientY - drag.startY) / rect.height;
+    working = resizeRegion(drag.start, drag.handle, dx, dy);
     paint();
   });
-  const endDrag = (event) => {
-    if (!dragState) return;
-    dragState = null;
-    try { box.releasePointerCapture(event.pointerId); } catch (error) { /* already released */ }
+  const end = (event) => {
+    if (!drag) return;
+    drag = null;
+    try {
+      editor.releasePointerCapture(event.pointerId);
+    } catch (error) {
+      // already released
+    }
   };
-  box.addEventListener("pointerup", endDrag);
-  box.addEventListener("pointercancel", endDrag);
+  editor.addEventListener("pointerup", end);
+  editor.addEventListener("pointercancel", end);
+  $("resetRegionBtn").addEventListener("click", () => {
+    const found = detectPlaceholder(state.sheet);
+    working = normalizeRegion(found);
+    paint();
+  });
   $("saveRegionBtn").addEventListener("click", () => {
-    state.region = normalizeRegion(regionWorking);
+    state.region = normalizeRegion(working);
+    state.align = state.region.top > 0.16 ? "heading" : "middle";
     writeRegion(state.region);
     updateRegionOverlay();
     modal.close();
+    renderTemplatePreview();
     showToast("පෙළ ස්ථානය සුරකින ලදී.");
   });
 }
@@ -1437,9 +1865,8 @@ async function onGenerate(event) {
 }
 
 /**
- * The free image API is asked for a header painting before the poster is
- * composed. It is a bonus: when offline or rate limited the painted header is
- * used and the poster still renders.
+ * The blessing is written into the panel of the ChatGPT sheet. The paragraph
+ * needs somewhere to go, so the sheet is asked for first (once per session).
  */
 async function proceedGenerate(fields) {
   if (!canGenerate()) {
@@ -1447,19 +1874,15 @@ async function proceedGenerate(fields) {
     refreshUsageUi();
     return;
   }
-  if (!state.generated || state.generated.signature !== generatedSignature() || state.generating) {
-    setBusy(true, "ලස්සන template එක සකසමින්...");
-    $("templateStage").classList.add("is-generating");
-    try {
-      await refreshGeneratedBackground();
-      await renderTemplatePreview();
-    } finally {
-      setBusy(false);
-      $("templateStage").classList.remove("is-generating");
-    }
+  if (!state.sheet) {
+    showGenerateError("පළමුව ChatGPT එකෙන් පුණ්‍යානුමෝදනා පත සාදාගන්න, නැතහොත් screenshot එක paste කරන්න.");
+    $("designBtn").focus({ preventScroll: false });
+    $("templateStage").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
   }
-  if (!state.templateCanvas) {
-    showGenerateError("Template එක load කළ නොහැක. නැවත උත්සාහ කරන්න.");
+  if (!state.region) {
+    showGenerateError("පතේ හිස් තැන හඳුනාගත නොහැක. \"පෙළ ස්ථානය\" මගින් අතින් සලකුණු කරන්න.");
+    openRegionEditor();
     return;
   }
   await renderPoster(fields);
@@ -1467,20 +1890,29 @@ async function proceedGenerate(fields) {
 
 async function renderPoster({ topic, name, donation, female, child, manual }) {
   setBusy(true, "පුණ්‍යානුමෝදනා පත සකසමින්...");
+  window.__pnmGen = "start ";
   try {
     await ensureFont();
+    window.__pnmGen += "font ";
     await nextPaint();
+    window.__pnmGen += "paint ";
     const text = buildReceiptText({ name, donation, female, child, manualParagraph: manual });
-    // A saved donor portrait is placed on the template beforehand, so keep its
-    // space reserved even when the portrait itself has not loaded yet.
-    const rendered = renderReceipt(state.templateCanvas, state.region, text, null, {
-      header: !state.isCustom,
-      reservePhoto: Boolean(state.refs.donor),
+    window.__pnmGen += "text ";
+    // The title is baked here rather than by renderReceipt: the sheet already
+    // carries its own artwork, so the receipt only paints the blessing.
+    const rendered = renderReceipt(state.sheet, state.region, text, null, {
+      header: false,
+      ai: true,
+      align: state.align,
       // The topic heading lives at the top of the placeholder; the blessing
       // starts underneath it.
-      topicTopRatio: topicRegionRatio()
+      topicTopRatio: topicRegionRatio(),
+      bakeTitle: state.titleBox || null,
+      titleImage: state.titleImage,
+      topic
     });
     state.result = rendered;
+    window.__pnmGen += "rendered ";
     state.donor = { name, female, child };
     state.pngBlob = null;
     state.pdfBlob = null;
@@ -1496,14 +1928,13 @@ async function renderPoster({ topic, name, donation, female, child, manual }) {
       rendered.layout.size + "px · " + (rendered.color === "#4A2110" ? "තද පෙළ" : "ලා පෙළ");
     setBusy(false);
     $("resultView").scrollIntoView({ behavior: "smooth", block: "start" });
-    showToast(state.generated
-      ? "පත සාදන ලදී. PNG, PDF හෝ share භාවිත කරන්න."
-      : "පත සාදන ලදී (අන්තර්ජාල රූපය නොමැතිව).");
+    showToast("පත සාදන ලදී. PNG, PDF හෝ share භාවිත කරන්න.");
     recordGeneration();
     refreshUsageUi();
     preparePng(rendered, version);
     preparePdf(version);
   } catch (error) {
+    window.__pnmGen += "error:" + (error && error.message) + " ";
     $("resultView").hidden = true;
     if (error instanceof TextFitError) showGenerateError(error.message);
     else showGenerateError(error.message || "පත සෑදීමේ දෝෂයක්.");
@@ -1957,5 +2388,4 @@ function showInstallGuide() {
     });
   }
 }
-
 

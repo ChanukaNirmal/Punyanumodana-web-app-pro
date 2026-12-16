@@ -18,14 +18,30 @@ function openDatabase() {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     let settled = false;
     const finish = (callback, value) => {
-      if (settled) {
-        if (value && typeof value.close === "function") value.close();
-        return;
-      }
+      if (settled) return;
       settled = true;
       clearTimeout(timer);
       callback(value);
     };
+    // A browser that blocks storage (private mode, quota denial) may never fire
+    // onsuccess or onerror; the editor must still come up, so the open is
+    // abandoned after a moment and the caller falls back to memory.
+    const timer = setTimeout(() => {
+      // A database that arrives late belongs to nobody now: close it at once.
+      if (settled) return;
+      settled = true;
+      if (request.onsuccess) {
+        try {
+          if (request.result) request.result.close();
+        } catch (error) {
+          // already closed
+        }
+      }
+      reject(new Error("IndexedDB timeout"));
+    }, 6000);
+    request.onsuccess = () => finish(resolve, request.result);
+    request.onerror = () => finish(reject, request.error || new Error("IndexedDB open failed"));
+    request.onblocked = () => finish(reject, new Error("IndexedDB blocked"));
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
@@ -52,6 +68,7 @@ async function withStore(mode, callback) {
     // waiting forever. A transaction that already completed is fine.
     const done = new Promise((resolve, reject) => {
       transaction.oncomplete = () => {
+        if (settled) return;
         settled = true;
         resolve();
       };
@@ -95,6 +112,45 @@ export async function loadCustomTemplate() {
     return value || null;
   } catch (error) {
     return null;
+  }
+}
+
+/**
+ * The template ChatGPT designed. It is kept apart from an uploaded poster: a
+ * new generated sheet replaces the old one, while "default" returns to the
+ * built-in painted poster.
+ */
+const AI_TEMPLATE_KEY = "ai-template";
+
+export async function saveAiTemplate(blob) {
+  if (!blob) return false;
+  memory.set(AI_TEMPLATE_KEY, blob);
+  try {
+    await withStore("readwrite", (store) => requestResult(store.put(blob, AI_TEMPLATE_KEY)));
+    localStorage.setItem("pnm.web.templateMode", "ai");
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+export async function loadAiTemplate() {
+  if (memory.has(AI_TEMPLATE_KEY)) return memory.get(AI_TEMPLATE_KEY);
+  try {
+    const value = await withStore("readonly", (store) => requestResult(store.get(AI_TEMPLATE_KEY)));
+    if (value) memory.set(AI_TEMPLATE_KEY, value);
+    return value || null;
+  } catch (error) {
+    return null;
+  }
+}
+
+export async function clearAiTemplate() {
+  memory.delete(AI_TEMPLATE_KEY);
+  try {
+    await withStore("readwrite", (store) => requestResult(store.delete(AI_TEMPLATE_KEY)));
+  } catch (error) {
+    // Nothing to clear.
   }
 }
 
@@ -297,6 +353,32 @@ export function getStyleVariant() {
 
 export function setStyleVariant(variant) {
   writeSetting("styleVariant", variant);
+}
+
+/** Where the title artwork sits on the generated sheet (0..1 of its width/height). */
+export function getTitleBox() {
+  try {
+    const parsed = JSON.parse(readSetting("titleBox", ""));
+    if (!parsed) return null;
+    const box = {
+      x: Number(parsed.x),
+      y: Number(parsed.y),
+      w: Number(parsed.w),
+      rotation: Number(parsed.rotation) || 0
+    };
+    if (![box.x, box.y, box.w].every(Number.isFinite) || box.w <= 0) return null;
+    return box;
+  } catch (error) {
+    return null;
+  }
+}
+
+export function setTitleBox(box) {
+  if (!box) {
+    removeSetting("titleBox");
+    return true;
+  }
+  return writeSetting("titleBox", JSON.stringify(box));
 }
 
 export function supportsPersistentStorage() {

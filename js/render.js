@@ -1,6 +1,8 @@
 /** Canvas poster renderer: Sinhala text fitted inside the template placeholder. */
 
 import { normalizeRegion } from "./storage.js";
+import { bakeTitle } from "./ai.js";
+import { paintAiTopic } from "./poster.js";
 
 export const DEFAULT_REGION = Object.freeze({
   left: 0.055,
@@ -552,6 +554,62 @@ function renderHeadered(templateCanvas, normalizedRegion, text, { maxHeightRatio
   return { canvas: output, layout, box: textBox, color };
 }
 
+/**
+ * The template ChatGPT designed.
+ *
+ * Its placeholder was found by detect.js (a 0..1 region). The topic heading is
+ * painted at the top of that panel by poster.js; `topicTopRatio` is how much of
+ * the panel it takes. The blessing is fitted inside the rest of the panel and
+ * starts right under the heading. When `align === "middle"` (the panel has no
+ * heading of its own) the paragraph is centred vertically, so the sheet stays
+ * balanced.
+ */
+function renderAiSheet(templateCanvas, normalizedRegion, text, { topicTopRatio = 0, align = "middle", minSize = MIN_TEXT_SIZE, bakeTitle = null, titleImage = null, topic = "" } = {}) {
+  const region = normalizeRegion(normalizedRegion);
+  const output = document.createElement("canvas");
+  output.width = templateCanvas.width;
+  output.height = templateCanvas.height;
+  const ctx = output.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(templateCanvas, 0, 0);
+
+  // Topics are written above the empty panel, in the room the designer left.
+  const heading = !align || align === "middle" ? 0 : Math.max(0, Math.min(0.75, topicTopRatio));
+  if (topic) paintAiTopic(ctx, region, topic, { width: output.width, height: output.height, align: heading ? "top" : "middle" });
+
+  const padX = Math.round(output.width * 0.012);
+  const padY = Math.round(output.height * 0.01);
+  const panelHeight = (region.bottom - region.top) * output.height;
+  const box = {
+    x: region.left * output.width + padX,
+    y: region.top * output.height + padY,
+    width: (region.right - region.left) * output.width - padX * 2,
+    height: panelHeight - padY * 2
+  };
+  if (box.width < 80 || box.height < 80) throw new TextFitError("පෙළ ස්ථානය කුඩා වැඩියි. පෙළ ස්ථානය සකසන්න.");
+  const headingPx = Math.round(panelHeight * heading);
+  const fit = (target) => {
+    const color = averageLuminance(ctx, target) > 145 ? TEXT_DARK : TEXT_LIGHT;
+    const layout = fitText(ctx, text, target, minSize);
+    return { layout, color };
+  };
+  let textBox;
+  let fitted;
+  if (!headingPx) {
+    // No heading: centre the whole paragraph inside the panel.
+    textBox = box;
+    fitted = fit(box);
+    drawAlignedText(ctx, textBox, fitted.layout, fitted.color, "center");
+  } else {
+    textBox = { x: box.x, y: box.y + headingPx, width: box.width, height: box.height - headingPx };
+    fitted = fit(textBox);
+    drawAnchoredText(ctx, textBox, fitted.layout, fitted.color, "center");
+  }
+  // The title artwork is the topmost layer, so it is never covered by text.
+  if (titleImage) bakeTitle(ctx, titleImage, output);
+  else if (bakeTitle) bakeTitle(ctx, output);
+  return { canvas: output, layout: fitted.layout, box: textBox, color: fitted.color };
+}
+
 /** Top-anchored lines: the paragraph starts just under the subject heading. */
 function drawAnchoredText(ctx, box, layout, color, textAlign) {
   ctx.save();
@@ -570,6 +628,7 @@ function drawAnchoredText(ctx, box, layout, color, textAlign) {
 }
 
 export function renderReceipt(templateCanvas, normalizedRegion, text, photo = null, options = null) {
+  if (options && options.ai === true) return renderAiSheet(templateCanvas, normalizedRegion, text, options);
   if (options && options.header === true) return renderHeadered(templateCanvas, normalizedRegion, text, options);
   const region = normalizeRegion(normalizedRegion);
   const output = document.createElement("canvas");
@@ -646,9 +705,27 @@ export function renderReceipt(templateCanvas, normalizedRegion, text, photo = nu
   return { canvas: output, layout, box, color };
 }
 
+/**
+ * A canvas that was only ever used with `willReadFrequently` may be GPU backed;
+ * exporting from it can silently hang in headless Chrome, so the export always
+ * goes through a plain 2D copy.
+ */
 export function canvasToBlob(canvas, type = "image/png", quality) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
+    const flat = document.createElement("canvas");
+    flat.width = canvas.width;
+    flat.height = canvas.height;
+    const ctx = flat.getContext("2d");
+    if (!ctx) {
+      reject(new Error("Canvas නොමැත"));
+      return;
+    }
+    if (type === "image/jpeg" || type === "image/webp") {
+      ctx.fillStyle = "#FFF9EE";
+      ctx.fillRect(0, 0, flat.width, flat.height);
+    }
+    ctx.drawImage(canvas, 0, 0);
+    flat.toBlob((blob) => {
       if (blob) resolve(blob);
       else reject(new Error("රූපය සැකසීමේ දෝෂයක්"));
     }, type, quality);

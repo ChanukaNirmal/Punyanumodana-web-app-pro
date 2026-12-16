@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = "D:\\punnyanumodana pro";
-const files = ["js/app.js", "js/poster.js", "js/imagegen.js", "js/render.js", "js/storage.js", "js/text.js", "sw.js"];
+const all = (await import("node:fs")).readdirSync(join(root, "js"))
+  .filter((name) => name.endsWith(".js"))
+  .map((name) => "js/" + name)
+  .sort();
+const files = [...all, "sw.js"];
 const dir = mkdtempSync(join(tmpdir(), "pnm-check-"));
 let failed = false;
 for (const file of files) {
