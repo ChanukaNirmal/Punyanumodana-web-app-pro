@@ -196,6 +196,17 @@
                 <p class="hint">Flare එක වේගයටත්, Sunburst එක විස්තර, layout නිරවද්‍යතාව හා edit කිරීමටත් හොඳයි. Puter.js භාවිත කරන්නේ ඔබගේම Puter නොමිලේ credits පමණි.</p>
               </div>
 
+              <!-- Puter sign-in: the image model runs on the user's own Puter
+                   credits, so the first sheet needs this window once. -->
+              <div id="puterAuth" class="puter-auth" data-state="checking">
+                <span id="puterAuthDot" class="puter-auth-dot" aria-hidden="true"></span>
+                <div class="puter-auth-copy">
+                  <p id="puterAuthTitle">Puter ගිණුම පරීක්ෂා කරමින්...</p>
+                  <p id="puterAuthNote" class="hint">පළමු පත සාදන්නට Puter sign-in එකක් අවශ්‍යයි. එය Puter.com හි ඔබගේම නොමිලේ ගිණුමකි; app එකට API key එකක් නැත.</p>
+                </div>
+                <button id="puterSignInBtn" class="btn btn-outline btn-small" type="button" hidden>Puter එකට sign in</button>
+              </div>
+
               <details class="prompt-box" id="promptBox">
                 <summary>
                   <span>OpenAI ට යවන prompt එක</span>

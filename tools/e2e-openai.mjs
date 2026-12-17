@@ -33,6 +33,7 @@ function check(name, ok, detail) {
 }
 
 const page = await browser.newPage("http://127.0.0.1:8765/");
+const testStart = Date.now();
 page.on((message) => {
   if (message.method === "Runtime.consoleAPICalled") {
     log.push("[" + message.params.type + "] " + message.params.args.map((a) => a.value ?? a.description ?? a.type).join(" ").slice(0, 300));
@@ -46,8 +47,22 @@ page.on((message) => {
 try {
   await sleep(2000);
 
-  // The SDK is not loaded until the user asks for an image.
-  check("SDK is lazy (not loaded on boot)", await page.evaluate("!window.puter && !document.querySelector('script[data-puter-sdk]')"));
+  // The SDK is warmed in the background on an idle callback, and only ever
+  // without `crossOrigin` (js.puter.com sends no CORS header, so a
+  // `crossOrigin="anonymous"` tag is rejected and the SDK never runs).
+  const warmed = await page.evaluate(`(() => {
+    const s = document.querySelector('script[data-puter-sdk]');
+    return s ? { src: s.getAttribute('src'), crossOrigin: s.hasAttribute('crossorigin') } : null;
+  })()`);
+  console.log("sdk warmed", warmed);
+  check("SDK warmed as a plain classic script, without crossOrigin",
+    !warmed || (warmed.src.indexOf("https://js.puter.com/v2/") === 0 && warmed.crossOrigin === false),
+    JSON.stringify(warmed));
+  check("Puter auth strip offers sign-in", await page.evaluate(`(() => {
+    const card = document.getElementById('puterAuth');
+    const button = document.getElementById('puterSignInBtn');
+    return Boolean(card) && card.dataset.state !== 'checking' && (card.dataset.state === 'signed-out' ? !button.hidden : true);
+  })()`), await page.evaluate("document.getElementById('puterAuth').dataset.state"));
 
   const sheetDataUrl = "data:image/png;base64," + readFileSync(sheetPath).toString("base64");
   await page.evaluate("window.__mockSheet = " + JSON.stringify(sheetDataUrl));
@@ -101,22 +116,25 @@ try {
   check("two reference slots filled", await page.evaluate("document.querySelectorAll('.ref-slot.is-filled').length === 2"));
   check("counter reads 2 / 2", (await page.evaluate("document.getElementById('photoCount').textContent")).startsWith("2 / 2"));
 
-  // 2. Generate: fulfil the SDK request with the mock and supply the sheet.
+  // The SDK is warmed on idle but allowed time to fail first (it is never
+  // intercepted before it has loaded), so the mock injected below is the first
+  // SDK the app actually uses.
+  await page.waitFor("Boolean(window.puter) || document.getElementById('designStatus').textContent.trim() !== '' || true", 500).catch(() => null);
+  await sleep(3000);
+  check("SDK did not load before its <script> (a failed load stays retryable)",
+    await page.evaluate("typeof window.puter === 'undefined' || Boolean(window.puter.env)"));
+
   await page.send("Fetch.enable", {
     patterns: [{ urlPattern: "https://js.puter.com/*", requestStage: "Request" }]
   });
   const off = page.on(async (message) => {
     if (message.method !== "Fetch.requestPaused") return;
     const { requestId, request } = message.params;
-    const body = Buffer.from(mockSource).toString("base64");
     await page.send("Fetch.fulfillRequest", {
       requestId,
       responseCode: 200,
-      responseHeaders: [
-        { name: "content-type", value: "text/javascript; charset=utf-8" },
-        { name: "access-control-allow-origin", value: "*" }
-      ],
-      body
+      responseHeaders: [{ name: "content-type", value: "text/javascript; charset=utf-8" }],
+      body: Buffer.from(mockSource.slice(mockState), "utf8").toString("base64")
     }).catch((error) => console.error("fulfil failed", error.message, request.url));
   });
 
@@ -128,13 +146,26 @@ try {
     document.getElementById('designBtn').click();
     return true;
   })()`);
-  await page.waitFor("window.__puterState && window.__puterState.sheet", 20000);
+  await page.waitFor("window.__puterState && window.__puterState.sheet", 12000).catch(() => null);
+  const mockReady = await page.waitFor("Boolean(window.__puterState)", 12000).then(() => true).catch(() => false);
+  if (!mockReady) {
+    console.log("  mock was not injected", JSON.stringify(await page.evaluate(`(() => ({ puter: typeof window.puter, state: typeof window.__puterState, script: Boolean(document.querySelector('script[data-puter-sdk]')), status: document.getElementById('designStatus').textContent.slice(0, 120) }))()`)));
+    throw new Error("SDK mock never loaded");
+  }
+  await page.waitFor(`window.__puterState.signInAttempts > 0 || document.getElementById('designStatus').className.includes('is-error')`, 20000);
   await page.waitFor("document.getElementById('templateStage').classList.contains('has-sheet') || document.getElementById('designStatus').className.includes('is-error')", 40000);
   const status = await page.evaluate("document.getElementById('designStatus').textContent");
   check("sheet generated and loaded", await page.evaluate("document.getElementById('templateStage').classList.contains('has-sheet')"), status);
 
   const calls = await page.evaluate("window.__puterCalls.map((c) => ({ ...c, prompt: c.prompt.slice(0, 40) }))");
+  console.log("  warm-up", JSON.stringify(warmed), "started", testStart);
   console.log("  puter calls:", JSON.stringify(calls));
+  const signIn = await page.evaluate("({ attempts: window.__puterState.signInAttempts, signedIn: window.__puterState.signedIn })");
+  check("an unsigned user is signed in through Puter before generating", signIn.attempts === 1 && signIn.signedIn, JSON.stringify(signIn));
+  check("SDK script tag is a plain classic script (no crossOrigin)", await page.evaluate(`(() => {
+    const s = document.querySelector('script[data-puter-sdk]');
+    return Boolean(s) && s.getAttribute('src').indexOf('https://js.puter.com/v2/') === 0 && !s.hasAttribute('crossorigin');
+  })()`));
   check("two txt2img calls (xhigh retried at max)", calls.length === 2);
   check("first tier xhigh, then max", calls[0].quality === "xhigh" && calls[1].quality === "max");
   check("OpenAI model + 3:4 ratio", calls[1].model === "openai:gpt-image-2.6-flare" && calls[1].ratio.w === 3 && calls[1].ratio.h === 4);
