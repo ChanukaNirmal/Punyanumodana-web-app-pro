@@ -32,8 +32,11 @@ export function composeTemplate(base, region) {
 
 /** @returns {{box:object, band:number}} the box with an `aspect` for the artwork. */
 export function prepareTitleBox(image, saved) {
+  // A title left at (or beyond) full width after resizing would spill over the
+  // sheet edge on load; it is brought back just inside the margins.
   const base = normalizeTitleBox(saved) || normalizeTitleBox({ x: 0.08, y: 0.03, w: 0.84, rotation: 0 });
-  return setTitleAspect({ ...base }, image);
+  const fitted = base.w > 0.92 ? { ...base, w: 0.92, x: Math.max(0, Math.min(1 - 0.92, base.x)) } : base;
+  return setTitleAspect({ ...fitted }, image);
 }
 
 /**

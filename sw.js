@@ -1,5 +1,5 @@
 /* Offline shell for the Punyanumodana web app. No backend, no analytics. */
-const CACHE_NAME = "punyanumodana-web-v1.7.0";
+const CACHE_NAME = "punyanumodana-web-v1.8.0";
 const SHELL = [
   "./",
   "./index.html",
@@ -12,7 +12,7 @@ const SHELL = [
   "./js/render.js",
   "./js/poster.js",
   "./js/imagegen.js",
-  "./js/chatgpt.js",
+  "./js/puter.js",
   "./js/detect.js",
   "./js/overlay.js",
   "./js/ai.js",
@@ -55,7 +55,11 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) {
+    // Puter.js (https://js.puter.com/v2/) is intentionally left to the network:
+    // caching the SDK would hide its updates from the page.
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(

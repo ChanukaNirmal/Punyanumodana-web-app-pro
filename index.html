@@ -54,11 +54,11 @@
         <div class="activation-intro">
           <p class="kicker">එක් වරක් සක්‍රීය කරන්න</p>
           <h2>ඔබගේ පුණ්‍යානුමෝදනා පත් <span>තත්පර කිහිපයකින්</span></h2>
-          <p class="intro-copy">ඡායාරූප 3ක් දී, දායකයාගේ නම හා දායකත්වය ලියන්න. "ChatGPT එකෙන් පත සාදන්න" ඔබන විට සම්පූර්ණ පුණ්‍යානුමෝදනා පත ChatGPT එකෙන් සාදවා මෙතනට ගනී. පත PNG හෝ A4 PDF ලෙස සුරකින්න. සියල්ල ඔබගේ උපාංගයේම සිදුවේ.</p>
+          <p class="intro-copy">ඡායාරූප 2ක් දී, දායකයාගේ නම හා දායකත්වය ලියන්න. "AI එකෙන් පත සාදන්න" ඔබන විට OpenAI GPT Image (Puter.js) මගින් සම්පූර්ණ පුණ්‍යානුමෝදනා පත සාදවා මෙතනට ගනී. පත PNG හෝ A4 PDF ලෙස සුරකින්න. පත් සෑදීම, PDF සහ සුරැකීම ඔබගේ උපාංගයේම සිදුවේ.</p>
           <ul class="feature-list">
-            <li><span class="feature-check">✓</span><span>ඔෆ්ලයින් · internet නැතිවත් වැඩ කරයි</span></li>
-            <li><span class="feature-check">✓</span><span>ඡායාරූප 3කින් ChatGPT සාදන ලස්සන පුණ්‍යානුමෝදනා පතක්</span></li>
-            <li><span class="feature-check">✓</span><span>පුණ්‍යානුමෝදනා title එක ඇදගෙන ඕනෑම තැනකට තබන්න</span></li>
+            <li><span class="feature-check">✓</span><span>API key අවශ්‍ය නැත · Puter.js හරහා නොමිලේ OpenAI</span></li>
+            <li><span class="feature-check">✓</span><span>ඡායාරූප 2කින් (දායකයා + පිංකම) OpenAI සාදන ලස්සන පතක්</span></li>
+            <li><span class="feature-check">✓</span><span>පුණ්‍යානුමෝදනා title එක ඇදගෙන, ලොකු/කුඩා කර ඕනෑම තැනකට තබන්න</span></li>
             <li><span class="feature-check">✓</span><span>WhatsApp, Print, PNG සහ PDF</span></li>
           </ul>
           <div class="quote-card">
@@ -118,7 +118,7 @@
           <div>
             <p class="kicker">පුණ්‍යානුමෝදනා පත</p>
             <h2>අලුත් පත් සාදන්න</h2>
-            <p class="intro-copy">මාතෘකාව ලියා, ඡායාරූප 3ක් එක් කර, ඔබේම පුණ්‍යානුමෝදනා template එකක් සකසන්න.</p>
+            <p class="intro-copy">මාතෘකාව ලියා, ඡායාරූප 2ක් එක් කර, ඔබේම පුණ්‍යානුමෝදනා template එකක් සකසන්න.</p>
           </div>
           <span class="status-pill"><span></span><span id="statusText">නොමිලේ</span></span>
         </div>
@@ -136,40 +136,30 @@
             <div class="card-heading">
               <div>
                 <p class="eyebrow">02 · ඡායාරූප</p>
-                <h3>ChatGPT ට යවන ඡායාරූප</h3>
+                <h3>OpenAI ට යවන reference ඡායාරූප 2</h3>
               </div>
               <span id="photoCount" class="meta-label">0 / 2 අවශ්‍ය</span>
             </div>
-            <p class="card-copy">මේ ඡායාරූප හා ඔබේ විස්තර ChatGPT ට යවා, ඒවාට ගැලපෙන ලස්සන පුණ්‍යානුමෝදනා template එකක් සාදවා ගනී. ඡායාරූප ඔබගේ උපාංගයෙන් එළියට යන්නේ නැත.</p>
+            <p class="card-copy">මේ ඡායාරූප දෙක (Ref 1 · දායකයාගේ, Ref 2 · පිංකමේ) හා ඔබේ විස්තර OpenAI GPT Image ට යවා, ඒවාට ගැලපෙන ලස්සන පුණ්‍යානුමෝදනා template එකක් සාදවා ගනී. ඡායාරූප ඔබගේ උපාංගයේම තබා ගැනේ; සාදන විට පමණක් Puter.js හරහා OpenAI ට යයි.</p>
             <div class="ref-grid">
               <div class="ref-slot" data-slot="donor">
-                <span class="ref-badge">1</span>
+                <span class="ref-badge">Ref 1</span>
                 <div class="ref-thumb" id="donorThumb"><span aria-hidden="true">☸</span></div>
                 <p class="ref-title">දායකයාගේ ඡායාරූපය</p>
-                <p class="ref-note">අත්‍යවශ්‍ය නොවේ</p>
+                <p class="ref-note">අවශ්‍යයි</p>
                 <div class="button-row">
                   <button class="btn btn-quiet btn-small ref-pick" data-slot="donor" type="button">ඡායාරූපය එක් කරන්න</button>
                   <button class="btn btn-quiet btn-small ref-clear" data-slot="donor" type="button" hidden>ඉවත් කරන්න</button>
                 </div>
               </div>
               <div class="ref-slot" data-slot="primary">
-                <span class="ref-badge">2</span>
+                <span class="ref-badge">Ref 2</span>
                 <div class="ref-thumb" id="primaryThumb"><span aria-hidden="true">☸</span></div>
-                <p class="ref-title">පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපයක්</p>
+                <p class="ref-title">පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපය</p>
                 <p class="ref-note">අවශ්‍යයි</p>
                 <div class="button-row">
                   <button class="btn btn-quiet btn-small ref-pick" data-slot="primary" type="button">ඡායාරූපය එක් කරන්න</button>
                   <button class="btn btn-quiet btn-small ref-clear" data-slot="primary" type="button" hidden>ඉවත් කරන්න</button>
-                </div>
-              </div>
-              <div class="ref-slot" data-slot="secondary">
-                <span class="ref-badge">3</span>
-                <div class="ref-thumb" id="secondaryThumb"><span aria-hidden="true">☸</span></div>
-                <p class="ref-title">පින්කම / ඉදිකිරීමට අදාළ තවත් ඡායාරූපයක්</p>
-                <p class="ref-note">අත්‍යවශ්‍ය නොවේ</p>
-                <div class="button-row">
-                  <button class="btn btn-quiet btn-small ref-pick" data-slot="secondary" type="button">ඡායාරූපය එක් කරන්න</button>
-                  <button class="btn btn-quiet btn-small ref-clear" data-slot="secondary" type="button" hidden>ඉවත් කරන්න</button>
                 </div>
               </div>
             </div>
@@ -181,31 +171,39 @@
               <div class="card-heading">
                 <div>
                   <p class="eyebrow">03 · TEMPLATE</p>
-                  <h3>ChatGPT සාදන පුණ්‍යානුමෝදනා පත</h3>
+                  <h3>OpenAI සාදන පුණ්‍යානුමෝදනා පත</h3>
                 </div>
                 <span id="templateName" class="meta-label">පතක් නැත</span>
               </div>
-              <p class="card-copy">ඡායාරූප හා විස්තර දී <b>"ChatGPT එකෙන් පත සාදන්න"</b> ඔබන්න. සම්පූර්ණ prompt එක ChatGPT ට යවා, එය සාදන පුණ්‍යානුමෝදනා පත <b>ස්වයංක්‍රීයව</b> මේ පෙරදසුනට ගෙන එයි.</p>
+              <p class="card-copy">ඡායාරූප 2 හා විස්තර දී <b>"AI එකෙන් පත සාදන්න"</b> ඔබන්න. සම්පූර්ණ prompt එක හා reference ඡායාරූප දෙක OpenAI GPT Image ට (<b>Puter.js</b> හරහා, API key නැතිව) යවා, එය සාදන පුණ්‍යානුමෝදනා පත <b>ස්වයංක්‍රීයව</b> මේ පෙරදසුනට ගෙන එයි.</p>
 
               <div class="auto-steps" aria-hidden="true">
-                <span class="auto-step"><b>1</b>ඡායාරූප</span>
+                <span class="auto-step"><b>1</b>Ref 2 ඡායාරූප දෙක</span>
                 <i class="auto-link"></i>
-                <span class="auto-step"><b>2</b>ChatGPT</span>
+                <span class="auto-step"><b>2</b>OpenAI</span>
                 <i class="auto-link"></i>
                 <span class="auto-step"><b>3</b>පත මෙතනට</span>
                 <i class="auto-link"></i>
                 <span class="auto-step"><b>4</b>Title එක තබන්න</span>
               </div>
 
+              <div class="field">
+                <label for="imageModel">OpenAI image model</label>
+                <select id="imageModel" name="imageModel">
+                  <option value="openai:gpt-image-2.6-flare" selected>GPT Image 2.6 · Flare — වේගවත් (නිර්දේශිත)</option>
+                  <option value="openai:gpt-image-2.6-sunburst">GPT Image 2.6 · Sunburst — වැඩි විස්තර / නිරවද්‍යතාව</option>
+                </select>
+                <p class="hint">Flare එක වේගයටත්, Sunburst එක විස්තර, layout නිරවද්‍යතාව හා edit කිරීමටත් හොඳයි. Puter.js භාවිත කරන්නේ ඔබගේම Puter නොමිලේ credits පමණි.</p>
+              </div>
+
               <details class="prompt-box" id="promptBox">
                 <summary>
-                  <span>ChatGPT ට යවන prompt එක</span>
+                  <span>OpenAI ට යවන prompt එක</span>
                   <span id="promptMeta" class="meta-label"></span>
                 </summary>
                 <pre id="promptPreview" tabindex="0"></pre>
                 <div class="button-row">
                   <button id="copyPromptBtn" class="btn btn-quiet btn-small" type="button">Prompt copy</button>
-                  <button id="openChatGptBtn" class="btn btn-quiet btn-small" type="button">ChatGPT විවෘත කරන්න</button>
                 </div>
               </details>
 
@@ -265,44 +263,51 @@
 
               <div class="button-row">
                 <button id="designBtn" class="btn btn-primary btn-large" type="button">
-                  <span id="designBtnText">ChatGPT එකෙන් පත සාදන්න</span>
+                  <span id="designBtnText">AI එකෙන් පත සාදන්න</span>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
               </div>
               <p id="designStatus" class="design-status" role="status" aria-live="polite"></p>
 
               <div id="templateStage" class="template-stage">
-                <canvas id="templatePreview" width="600" height="750" aria-label="පතේ පෙරදසුන"></canvas>
-                <div id="regionOverlay" class="region-overlay" hidden><span>පෙළ තැබෙන තැන</span></div>
-                <div id="titleLayer" class="title-layer" hidden>
-                  <div id="titleBox" class="title-box" data-grip="move">
-                    <img id="titleBoxImage" alt="තෝරාගත් පුණ්‍යානුමෝදනා title" draggable="false">
-                    <i class="title-grip" data-grip="resize" aria-hidden="true"></i>
-                  </div>
-                  <div class="title-tools">
-                    <span class="title-tools-hint">title එක ඇදගෙන අවශ්‍ය තැනට දාන්න · කොනේ රවුමෙන් ලොකු/කුඩා කරන්න</span>
-                    <button id="rotateLeftBtn" class="icon-btn" type="button" aria-label="වාමාවර්තව කරකවන්න">⟲</button>
-                    <button id="rotateRightBtn" class="icon-btn" type="button" aria-label="දක්ෂිණාවර්තව කරකවන්න">⟳</button>
-                    <button id="resetTitleBtn" class="icon-btn" type="button">Reset</button>
-                  </div>
-                </div>
                 <div id="templateEmpty" class="template-empty">
                   <span aria-hidden="true">☸</span>
                   <p>පත තවම නැත</p>
-                  <small>විස්තර ලියා "ChatGPT එකෙන් පත සාදන්න" ඔබන්න</small>
+                  <small>විස්තර ලියා "AI එකෙන් පත සාදන්න" ඔබන්න</small>
+                </div>
+                <canvas id="templatePreview" width="600" height="750" aria-label="පතේ පෙරදසුන"></canvas>
+                <div id="regionOverlay" class="region-overlay" hidden><span>පෙළ තැබෙන තැන</span></div>
+                <div id="titleLayer" class="title-layer" hidden>
+                  <div id="titleBox" class="title-box" data-grip="move" role="group" aria-label="පුණ්‍යානුමෝදනා title එක">
+                    <img id="titleBoxImage" alt="තෝරාගත් පුණ්‍යානුමෝදනා title" draggable="false">
+                    <i class="title-grip" data-grip="nw" aria-hidden="true"></i>
+                    <i class="title-grip" data-grip="ne" aria-hidden="true"></i>
+                    <i class="title-grip" data-grip="sw" aria-hidden="true"></i>
+                    <i class="title-grip" data-grip="se" aria-hidden="true"></i>
+                  </div>
+                </div>
+                <div id="titleTools" class="title-tools" hidden>
+                  <span id="titleScaleLabel" class="title-scale">100%</span>
+                  <button id="titleSmallerBtn" class="icon-btn" type="button" aria-label="title එක කුඩා කරන්න">−</button>
+                  <input id="titleScale" class="title-scale-range" type="range" min="15" max="125" step="1" value="100" aria-label="title එකේ ප්‍රමාණය (%)">
+                  <button id="titleBiggerBtn" class="icon-btn" type="button" aria-label="title එක ලොකු කරන්න">+</button>
+                  <button id="rotateLeftBtn" class="icon-btn" type="button" aria-label="වාමාවර්තව කරකවන්න" title="කරකවන්න ⟲">⟲</button>
+                  <button id="rotateRightBtn" class="icon-btn" type="button" aria-label="දක්ෂිණාවර්තව කරකවන්න" title="කරකවන්න ⟳">⟳</button>
+                  <button id="resetTitleBtn" class="icon-btn" type="button">Reset</button>
                 </div>
               </div>
+              <p id="titleHint" class="title-stage-hint" hidden>title එක ඇදගෙන ඕනෑම තැනකට දාන්න · කොනේ රවුමෙන් ලොකු/කුඩා කරන්න · පහළ slider එකෙන් scale කරන්න</p>
               <div class="template-meta">
                 <span id="templateSize"></span>
                 <span id="titleMeta"></span>
               </div>
               <div class="button-row">
-                <button id="pasteTemplateBtn" class="btn btn-quiet btn-small" type="button">Screenshot paste</button>
-                <button id="uploadTemplateBtn" class="btn btn-quiet btn-small" type="button">Screenshot upload</button>
+                <button id="pasteTemplateBtn" class="btn btn-quiet btn-small" type="button">රූපය paste</button>
+                <button id="uploadTemplateBtn" class="btn btn-quiet btn-small" type="button">රූපය upload</button>
                 <button id="editRegionBtn" class="btn btn-outline btn-small" type="button">පෙළ ස්ථානය සකසන්න</button>
                 <button id="defaultTemplateBtn" class="btn btn-quiet btn-small" type="button">Default</button>
               </div>
-              <p class="hint">ChatGPT පතේ හිස් තැන ස්වයංක්‍රීයව හඳුනාගනී. එය වැරදුණොත් "පෙළ ස්ථානය සකසන්න" මගින් කොටුව drag/resize කරන්න. නම හා පුණ්‍යානුමෝදනා ඡේදය ස්වයංක්‍රීයව ගැලපේ.</p>
+              <p class="hint">පතේ හිස් තැන ස්වයංක්‍රීයව හඳුනාගනී. එය වැරදුණොත් "පෙළ ස්ථානය සකසන්න" මගින් කොටුව drag/resize කරන්න. නම හා පුණ්‍යානුමෝදනා ඡේදය ස්වයංක්‍රීයව ගැලපේ.</p>
 
               <div class="style-panel">
                 <div class="style-group">
@@ -341,7 +346,7 @@
                   <h3>දායක විස්තර</h3>
                 </div>
               </div>
-              <p class="card-copy">මෙහි ඇති නම හා දායකත්වය "පුණ්‍යානුමෝදනා ඡේදය සාදන්න" ඔබන විට ChatGPT සාදන පතේ පුණ්‍යානුමෝදනා ඡේදයට එකතු වේ. ඉහළින් <b>03</b> කොටුවේ ඇති නම හා දායකත්වය මෙහි ටයිප් කරන දෙයට ම සමාන විය යුතුය.</p>
+              <p class="card-copy">මෙහි ඇති නම හා දායකත්වය "පුණ්‍යානුමෝදනා ඡේදය සාදන්න" ඔබන විට AI සාදන පතේ පුණ්‍යානුමෝදනා ඡේදයට එකතු වේ. ඉහළින් <b>03</b> කොටුවේ ඇති නම හා දායකත්වය මෙහි ටයිප් කරන දෙයට ම සමාන විය යුතුය.</p>
               <p class="hint" role="note">නම හා දායකත්වය ලියා ඇත්තේ 03 කොටුවේය. මෙම කොටුව පෙරදසුන සමඟ පමණක් සම්බන්ධ වේ.</p>
             </section>
           </div>
@@ -396,7 +401,7 @@
             </div>
             <label class="sr-only" for="manualParagraph">අමතර පණිවිඩය</label>
             <textarea id="manualParagraph" name="manualParagraph" maxlength="1400" rows="5" placeholder="ඔබට අවශ්‍ය අමතර පණිවිඩයක් ඇත්නම් මෙහි ලියන්න. එය ප්‍රධාන පෙළට පසුව එකතු වේ."></textarea>
-            <p class="hint">මාතෘකාව හා නම ලියා ChatGPT පත ගත් පසු, මෙයින් පතේ හිස් තැනට පුණ්‍යානුමෝදනා ඡේදය සාදා තබයි.</p>
+            <p class="hint">මාතෘකාව හා නම ලියා AI පත ගත් පසු, මෙයින් පතේ හිස් තැනට පුණ්‍යානුමෝදනා ඡේදය සාදා තබයි.</p>
           </section>
 
           <div class="generate-bar">
@@ -458,6 +463,8 @@
     <div class="busy-card"><span class="spinner" aria-hidden="true"></span><p id="busyText">සකසමින්...</p></div>
   </div>
   <div id="printArea" aria-hidden="true"><img id="printImage" alt=""></div>
+  <!-- Puter.js (npm: @heyputer/puter.js) is loaded on the first generation by
+       js/puter.js so the app shell stays fast and works offline. -->
   <input id="templateInput" type="file" accept="image/*" hidden>
   <input id="refInput" type="file" accept="image/*" hidden>
 

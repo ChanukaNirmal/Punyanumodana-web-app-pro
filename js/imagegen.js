@@ -1,17 +1,48 @@
 /**
- * The design brief sent to ChatGPT for every template.
+ * The design brief sent to the OpenAI GPT Image model through Puter.js, and
+ * the call that runs it.
  *
- * The template is NOT painted by an image API. ChatGPT designs the whole
- * premium Punyanuumodana artwork from the up to three reference photos, and the
- * app only types the blessing paragraph into the empty placeholder it reserved.
+ * Two reference images are used:
  *
- * What is sent is exactly `BASE_PROMPT`: the prompt the user supplied, with
- * nothing added, so the artwork is always made from the same brief.
+ *   Ref 1 - the donor's photograph.
+ *   Ref 2 - the photograph of the meritorious activity (Pinkama) or the
+ *           construction project.
+ *
+ * Both are handed to `puter.ai.txt2img()` as `input_images`, so GPT Image keeps
+ * the real people and the real temple/construction work instead of inventing
+ * them. The app only types the blessing paragraph into the empty placeholder
+ * the artwork reserves; nothing is painted by the browser.
  */
 
-/** The prompt the user supplied, kept verbatim. */
+import { loadPuter, PuterError } from "./puter.js";
+
+/**
+ * OpenAI's GPT Image models, as exposed by Puter.
+ *   flare    - recommended when response time matters most (default)
+ *   sunburst - recommended when the image needs more detail, layout precision
+ *              or edit accuracy.
+ * A provider-prefixed id keeps the request on OpenAI's own route.
+ */
+export const IMAGE_MODELS = Object.freeze([
+  { id: "openai:gpt-image-2.6-flare", label: "GPT Image 2.6 · Flare (වේගවත්)" },
+  { id: "openai:gpt-image-2.6-sunburst", label: "GPT Image 2.6 · Sunburst (වැඩි විස්තර)" }
+]);
+
+export const DEFAULT_IMAGE_MODEL = IMAGE_MODELS[0].id;
+
+/**
+ * gpt-image-2.5/2.6 accept xhigh and max, which is what a printed A4 sheet
+ * needs; a tier the provider does not know is retried one step lower.
+ */
+const PRECISE_QUALITIES = ["xhigh", "max", "high"];
+
+export function isKnownModel(id) {
+  return IMAGE_MODELS.some((item) => item.id === id);
+}
+
+/** The prompt the user supplied, kept verbatim except for the photo count. */
 export const BASE_PROMPT = [
-  "Create a premium, elegant, visually stunning Sri Lankan Buddhist Punyanuumodana Appreciation Artwork using all the uploaded reference images (2 or 3 images).",
+  "Create a premium, elegant, visually stunning Sri Lankan Buddhist Punyunumodana Appreciation Artwork using both uploaded reference images (exactly 2 images).",
   "",
   "**MAIN OBJECTIVE**",
   "",
@@ -21,11 +52,10 @@ export const BASE_PROMPT = [
   "",
   "### 1. Reference Image Integration",
   "",
-  "Carefully examine all uploaded reference images and identify:",
+  "Carefully examine both uploaded reference images and identify:",
   "",
-  "- The donor's photograph.",
-  "- The photograph representing the relevant meritorious activity (Pinkama), temple, religious event, or construction project.",
-  "- Any other relevant visual elements.",
+  "- Reference Image 1: the donor's photograph.",
+  "- Reference Image 2: the photograph representing the relevant meritorious activity (Pinkama), temple, religious event, or construction project.",
   "",
   "Use the actual photographs from the uploaded references. Do not replace the donor or the event photographs with AI-generated alternatives.",
   "",
@@ -36,6 +66,8 @@ export const BASE_PROMPT = [
   "Use elegant photographic frames, subtle golden borders, soft lighting, and sophisticated composition.",
   "",
   "Preserve the original identity, facial features, and appearance of the donor.",
+  "",
+  "Do not add, copy, or invent any other photograph, portrait, or reference image.",
   "",
   "### 2. Main Heading – Reserved Empty Space",
   "",
@@ -57,7 +89,7 @@ export const BASE_PROMPT = [
   "",
   "Reserve at least 50% of the entire artwork's visual area for a large, beautiful, empty text placeholder.",
   "",
-  "This area must be specifically designed to accommodate a lengthy Sinhala Punyanuumodana appreciation message.",
+  "This area must be specifically designed to accommodate a lengthy Sinhala Punyunumodana appreciation message.",
   "",
   "Placeholder requirements:",
   "",
@@ -150,32 +182,139 @@ export const BASE_PROMPT = [
   "",
   "Do not generate any written Sinhala or English text.",
   "",
-  "The final result must look like a premium, professionally art-directed Sri Lankan Buddhist Punyanuumodana appreciation certificate, with at least half of the artwork reserved as a beautiful, spacious, completely empty area for adding the appreciation message later."
+  "The final result must look like a premium, professionally art-directed Sri Lankan Buddhist Punyanumodana appreciation certificate, with at least half of the artwork reserved as a beautiful, spacious, completely empty area for adding the appreciation message later."
 ].join("\n");
 
 /**
- * The full brief for ChatGPT: the user's prompt, verbatim and nothing else.
- *
- * The brief tells ChatGPT to write no text at all, so no date, style or
- * hand-off line is appended. Adding lines would change what the user asked us
- * to send, and the artwork only needs what the prompt already describes.
+ * The full brief for the image model: the user's prompt, verbatim and nothing
+ * else. It already tells the model to write no text, so no date, style or
+ * hand-off line is appended.
  */
 export function buildPrompt() {
   return BASE_PROMPT;
 }
 
+/* ------------------------------------------------------------------ */
+/* Generation                                                          */
+/* ------------------------------------------------------------------ */
+
+function puterRequest(prompt, inputImages, { model, quality }) {
+  const request = {
+    prompt,
+    model,
+    // 3:4 portrait, the sheet's own format.
+    ratio: { w: 3, h: 4 },
+    input_images: inputImages
+  };
+  if (quality) request.quality = quality;
+  return request;
+}
+
+function describeError(error) {
+  if (!error) return null;
+  const code = error.errorCode || error.code || "";
+  const text = (error.message || error.error || error.toString() || "").trim();
+  return { code: String(code), text: text.slice(0, 400) };
+}
+
+/** Turn a Puter rejection into a Sinhala message the user can act on. */
+function generationError(error) {
+  const info = describeError(error) || { code: "", text: "" };
+  const blob = (info.code + " " + info.text).toLowerCase();
+  let message;
+  if (blob.includes("moderation")) {
+    message = "GPT Image ඡායාරූපය / prompt එක ප්‍රතික්ෂේප කළා (content filter). වෙනත් ඡායාරූප යොදා නැවත උත්සාහ කරන්න.";
+  } else if (blob.includes("insufficient_funds") || blob.includes("402") || blob.includes("funds") || blob.includes("credit")) {
+    message = "Puter AI credits ප්‍රමාණවත් නැත. Puter.com එකේ ලොග් වී credits ලබාගෙන නැවත උත්සාහ කරන්න.";
+  } else if (blob.includes("upstream_timeout") || blob.includes("timeout") || blob.includes("timed out")) {
+    message = "GPT Image සෑදීමේ කාලය ඉකුත් විය. නැවත උත්සාහ කරන්න.";
+  } else if (blob.includes("upstream") || blob.includes("502") || blob.includes("503") || blob.includes("provider")) {
+    message = "OpenAI image service එක තාවකාලිකව නොමැත. මොහොතකින් නැවත උත්සාහ කරන්න.";
+  } else if (blob.includes("rate") || blob.includes("quota") || blob.includes("429")) {
+    message = "ඉල්ලීම් ගණන ඉක්මවා ඇත. ටික වේලාවකින් නැවත උත්සාහ කරන්න.";
+  } else if (blob.includes("input") || blob.includes("image") || blob.includes("file")) {
+    message = "ඡායාරූප දෙක GPT Image ට යැවිය නොහැකි විය. ඒවා නැවත එක් කර උත්සාහ කරන්න.";
+  } else {
+    message = "GPT Image පත සෑදීමේ දෝෂයක්: " + (info.text || "unknown");
+  }
+  return new PuterError("generate", message, info);
+}
+
 /**
- * A record of what was sent to ChatGPT. The app cannot read ChatGPT's network
- * traffic, so it saves the brief (and a timestamp) right before the prompt is
- * typed. An image that arrives in the tab afterwards is accepted as its answer.
+ * Generate the artwork with OpenAI GPT Image through Puter.js.
+ *
+ * @param {object} options
+ * @param {string} options.prompt        the brief (buildPrompt)
+ * @param {File[]} options.inputImages   exactly two photos: donor, then Pinkama
+ * @param {string} [options.model]       one of IMAGE_MODELS
+ * @param {(message:string) => void} [options.onStart] called before the request
+ * @returns {Promise<{image: HTMLImageElement, src: string, width: number, height: number, model: string}>}
+ */
+export async function generateArtwork({ prompt, inputImages = [], model = DEFAULT_IMAGE_MODEL, onStart = null } = {}) {
+  if (!prompt || !String(prompt).trim()) {
+    throw new PuterError("prompt", "Prompt එක හිස්ය.");
+  }
+  if (!inputImages.length) {
+    throw new PuterError("images", "ඡායාරූප දෙක අවශ්‍යයි (ධායකයා + පිංකම).");
+  }
+  const puter = await loadPuter();
+  if (!puter.ai || typeof puter.ai.txt2img !== "function") {
+    throw new PuterError("sdk", "Puter.js SDK එකේ txt2img නොමැත. Page එක reload කර නැවත උත්සාහ කරන්න.");
+  }
+
+  let lastError = null;
+  for (let attempt = 0; attempt < PRECISE_QUALITIES.length; attempt += 1) {
+    const quality = PRECISE_QUALITIES[attempt];
+    if (onStart) {
+      onStart(attempt === 0
+        ? "OpenAI GPT Image ඡායාරූප දෙක සමඟ පත සාදමින්..."
+        : "මෙම quality tier එක නොමැති නිසා lower quality එකකින් නැවත උත්සාහ කරමින්...");
+    }
+    try {
+      const image = await puter.ai.txt2img(puterRequest(prompt, inputImages, { model, quality }));
+      const src = image && (image.src || (typeof image.toString === "function" ? String(image) : ""));
+      if (!src) throw new PuterError("empty", "GPT Image හිස් ප්‍රතිඵලයක් ලබා දුන්නේය. නැවත උත්සාහ කරන්න.");
+      appliedQuality = quality;
+      return {
+        image,
+        src,
+        width: image.naturalWidth || image.width || 0,
+        height: image.naturalHeight || image.height || 0,
+        model,
+        quality
+      };
+    } catch (error) {
+      lastError = error;
+      const info = describeError(error) || { code: "", text: "" };
+      const blob = (info.code + " " + info.text).toLowerCase();
+      // Only a quality tier the provider rejects is worth another try.
+      const tierProblem = attempt < PRECISE_QUALITIES.length - 1 &&
+        /quality/.test(blob) && !/moderation|funds|credit|402/.test(blob);
+      if (!tierProblem) break;
+    }
+  }
+  throw generationError(lastError);
+}
+
+/** The quality tier of the last successful request (shown in the status line). */
+let appliedQuality = "xhigh";
+
+export function lastQuality() {
+  return appliedQuality;
+}
+
+/**
+ * A record of what was sent to GPT Image: the brief, the reference count, the
+ * model and a timestamp, so the page reload restores the same prompt preview.
  */
 const REQUEST_KEY = "pnm.web.gptRequest";
 
-export function saveChatRequest({ prompt, eventDate, images, browser }) {
+export function saveChatRequest({ prompt, eventDate, images, model, browser }) {
   const record = {
     prompt,
     eventDate: String(eventDate || ""),
     images: Number(images) || 0,
+    model: model || DEFAULT_IMAGE_MODEL,
     browser: Boolean(browser),
     at: Date.now()
   };

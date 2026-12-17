@@ -1,4 +1,4 @@
-@font-face {
+﻿@font-face {
   font-family: "Noto Serif Sinhala";
   src: url("../assets/NotoSerifSinhala.ttf") format("truetype");
   font-weight: 100 900;
@@ -541,6 +541,23 @@ input[type="text"], .manual-card textarea, .approval-input {
   -webkit-appearance: none;
   appearance: none;
 }
+select {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 36px 11px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  color: var(--ink);
+  background: #fffdf8 url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364121F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center;
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-appearance: none;
+  appearance: none;
+  outline: none;
+}
+select:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(213, 160, 33, 0.16); }
+select:disabled { opacity: 0.6; }
 input[type="text"] {
   display: block;
   width: 100%;
@@ -1202,7 +1219,7 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 
 .ref-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .ref-slot {
@@ -1224,21 +1241,23 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   background: linear-gradient(180deg, #fffaf0, #fffdf8);
   box-shadow: var(--shadow-soft);
 }
-.refs-card.has-error .ref-slot[data-slot="primary"] { border-color: var(--danger); background: #fff5f4; }
+.refs-card.has-error .ref-slot:not(.is-filled) { border-color: var(--danger); background: #fff5f4; }
 .ref-badge {
   position: absolute;
   top: 9px;
   left: 9px;
   display: grid;
   place-items: center;
-  width: 21px;
+  min-width: 21px;
   height: 21px;
-  border-radius: 50%;
+  padding: 0 6px;
+  border-radius: 11px;
   color: var(--gold-pale);
   background: var(--maroon);
   font-family: Georgia, serif;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
+  letter-spacing: 0.02em;
 }
 .ref-thumb {
   display: grid;
@@ -1280,7 +1299,9 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   background: linear-gradient(180deg, #7a1c2a, #471019);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
-.title-card img { display: block; width: 100%; max-width: 104px; height: auto; }
+.title-card img { display: block; width: 100%; max-width: 104px; height: auto; pointer-events: none; }
+.title-card { cursor: grab; -webkit-user-drag: element; }
+.title-card:active { cursor: grabbing; }
 .title-card small { color: var(--gold-pale); font-size: 9.5px; letter-spacing: 0.02em; }
 .title-choice input:checked + .title-card {
   border-color: var(--gold);
@@ -1324,7 +1345,11 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .btn.is-working svg { animation: spin 1.1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---- ChatGPT template card --------------------------------------- */
+/* ---- AI (OpenAI / Puter.js) template card ------------------------ */
+
+/* The stage is the sheet: its canvas keeps the sheet's own ratio and the title
+   element, the region overlay and the tools are laid out on top of it. */
+.template-stage:not(.has-sheet) #templatePreview { display: none; }
 
 .ai-card .card-copy { margin: 0 0 12px; }
 .ai-card .field { margin-top: 14px; }
@@ -1443,6 +1468,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   touch-action: none;
 }
 .title-layer[hidden] { display: none; }
+/* The title is a single element: drag to move, one of the four corner grips to
+   resize. The canvas underneath never draws it, so nothing is doubled. */
 .title-box {
   position: absolute;
   left: 0;
@@ -1450,46 +1477,60 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   width: 84%;
   cursor: grab;
   outline: 0;
-  will-change: transform;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .title-box img {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
   pointer-events: none;
   user-select: none;
-  -webkit-user-select: none;
+  -webkit-user-drag: none;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
 }
 .title-box::after {
   content: "";
   position: absolute;
-  inset: -5px;
+  inset: -4px;
   border: 1.5px dashed rgba(255, 242, 207, 0.9);
   border-radius: 6px;
   box-shadow: 0 0 0 1px rgba(56, 12, 22, 0.35);
   pointer-events: none;
+  opacity: 0.75;
 }
+.title-box:hover::after,
+.title-box.is-dragging::after,
+.title-box.is-resizing::after { opacity: 1; border-color: var(--gold); }
 .title-box.is-dragging { cursor: grabbing; }
-.title-box.is-dragging::after { border-color: var(--gold); }
 .title-grip {
   position: absolute;
-  right: -10px;
-  bottom: -10px;
-  width: 21px;
-  height: 21px;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  margin: -10px;
   border: 2px solid #fff7e3;
   border-radius: 50%;
   background: var(--gold-deep);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  cursor: nwse-resize;
   touch-action: none;
 }
+.title-grip[data-grip="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.title-grip[data-grip="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.title-grip[data-grip="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.title-grip[data-grip="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+/* Corner grips must keep a usable touch size even on a small title. */
+@media (pointer: coarse) {
+  .title-grip { width: 26px; height: 26px; margin: -13px; }
+}
+body.is-dragging-title { user-select: none; -webkit-user-select: none; }
+
 .title-tools {
   position: absolute;
-  left: 8px;
-  bottom: 8px;
-  right: 8px;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
@@ -1497,29 +1538,62 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   gap: 6px;
   padding: 6px 8px;
   border-radius: 11px;
-  background: rgba(56, 12, 22, 0.82);
+  background: rgba(56, 12, 22, 0.84);
   backdrop-filter: blur(3px);
 }
-.title-tools-hint {
-  flex: 1 1 140px;
-  color: rgba(255, 247, 227, 0.9);
-  font-size: 9.5px;
-  line-height: 1.5;
+.title-tools[hidden] { display: none; }
+.title-scale {
+  min-width: 40px;
+  color: var(--gold-pale);
+  font-family: Georgia, serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  direction: ltr;
+}
+.title-scale-range {
+  flex: 1 1 90px;
+  min-width: 70px;
+  height: 22px;
+  accent-color: var(--gold);
+  touch-action: none;
 }
 .title-tools .icon-btn {
-  min-width: 27px;
-  min-height: 25px;
-  padding: 2px 7px;
+  flex: 0 0 auto;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 2px 8px;
   border: 1px solid rgba(255, 247, 227, 0.35);
   border-radius: 7px;
   color: var(--gold-pale);
   background: rgba(255, 247, 227, 0.08);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
 }
 .title-tools .icon-btn:active { background: rgba(213, 160, 33, 0.3); }
+.title-stage-hint {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+.title-stage-hint[hidden] { display: none; }
+.template-stage.is-title-drop { box-shadow: inset 0 0 0 3px var(--gold), 0 10px 24px -18px rgba(56, 12, 22, 0.5); }
+.template-stage.is-title-drop .title-layer::after {
+  content: "title එක මෙතනට දමන්න";
+  position: absolute;
+  inset: 30% 12%;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--gold);
+  border-radius: 14px;
+  color: var(--maroon);
+  background: rgba(255, 251, 240, 0.82);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+}
 .template-stage.is-editing-region .title-layer { pointer-events: none; }
-.title-layer.is-editing .title-tools { display: none; }
 .title-layer.is-editing .title-box::after,
 .title-layer.is-editing .title-grip { display: none; }
 .title-layer.is-editing .title-box { cursor: default; }

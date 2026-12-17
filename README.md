@@ -92,17 +92,23 @@ iPhone Home Screen web apps, Safari ගේ storage එකෙන් **වෙන�
 - Update එකක් නිකුත් කරන විට `sw.js` තුළ `CACHE_NAME` එක වැඩි කරන්න. නැත්නම් browser එක පැරණි cached files පෙන්වයි.
 - Update එකක් පසු පැරණි page එකක් service worker එකේ control යටතේ තිබේ නම් එය එක් වරක් ස්වයංක්‍රීයව reload වේ. එසේ නොවුණහොත් app එක දෙවරක් විවෘත කිරීමෙන් අලුත් version එක සක්‍රීය වේ.
 
-## ChatGPT template එක සහ placeholder එක
+## OpenAI පත සහ placeholder එක
 
-මෙම app එකේ **API key එකකින් හෝ image API එකකින් චිත්‍රයක් සාදන්නේ නැත.** සම්පූර්ණ පුණ්‍යානුමෝදනා template එකම ChatGPT එකෙන් සාදවාගෙන, එය ස්වයංක්‍රීයව app එකට ගනී.
+පත සාදන්නේ app එක තුළින්මය: **Puter.js** හරහා **OpenAI ගේ image model** එකට ඡායාරූප දෙක සහ `js/imagegen.js` තුළ ඇති prompt එක යවා, සාදාගත් 3:4 පත ස්වයංක්‍රීයව පෙරදසුනට එකතු වේ. App එකේ API key එකක් තබා නැත; login flow එක Puter.js ම සකසයි.
 
-1. **ඡායාරූප 3ක් (අනිවාර්ය නොවන ඒවා ඇතුළුව):**
-   - 1 · දායකයාගේ ඡායාරූපය — අත්‍යවශ්‍ය නොවේ
-   - 2 · පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපය — **අවශ්‍යයි**
-   - 3 · ඒ හා සම්බන්ධ තවත් ඡායාරූපයක් — අත්‍යවශ්‍ය නොවේ
-2. **`ChatGPT එකෙන් පත සාදන්න`** ඔබන විට, `js/imagegen.js` තුළ ඇති **ඔබ දුන් prompt එක, වචනයක් නොවෙනස්ව** ChatGPT app එකට යවා, ඡායාරූප ද එහිම අමුණයි.
-3. ChatGPT සාදන 3:4 පත ස්වයංක්‍රීයව app එකේ පෙරදසුනට එකතු වේ.
-4. **පුණ්‍යානුමෝදනා title එක:** `title1` / `title2` / `title3` අතරින් කැමති එකක් තෝරා, එය පතේ අවශ්‍ය තැනට **drag** කර, **මුල්ලේ ග්‍රිප් එකෙන් resize** කරගන්න. **↺ / ↻** වලින් කරකවා, **Reset** වලින් මුල් තැනට ගන්න.
+1. **ඡායාරූප දෙකක් (දෙකම අවශ්‍යයි):**
+   - **Ref 1** · දායකයාගේ ඡායාරූපය
+   - **Ref 2** · පින්කමට හෝ ඉදිකිරීමට අදාළ ඡායාරූපය
+2. **`AI එකෙන් පත සාදන්න`** ඔබන විට, SDK එක (js.puter.com) පළමු වරට load වී, දෙකශ ඡායාරූප සමඟ prompt එක OpenAI එකට යයි.
+   - **Model එක:** `gpt-image-2.6-flare` (වේගවත්, default), `gpt-image-2.6-sunburst` (වඩාත් සියුම් විස්තර / layout නිවැරදි), හෝ `gpt-image-2`. තேரීම පත සාදන කොටුවේ dropdown එකේ සුරැකේ.
+   - **Quality:** පළමුව `xhigh` (print ගුණය). Model එක එය පිළිනොගත්තොත් `max` → `high` ලෙස ස්වයංක්‍රීයව අඩු වේ.
+   - Prompt එක, ඡායාරූප ද, සබැඳිය යන්නේ Puter/OpenAI වෙත පමණි; app එකේ server එකක් නැත.
+   - අසාර්ථක වුණේ නම් (limit, network, moderation) Sinhala පණිවිඩයක් පෙන්වයි. එවිට වෙනත් model එකක් උත්සාහ කරන්න.
+   - අවශ්‍ය නම් සාදාගත් පත **රූපය paste** / **රූපය upload** මගින්ද එකතු කළ හැක.
+3. **පුණ්‍යානුමෝදනා title එක:** `title1` / `title2` / `title3` අතරින් කැමති එකක් පත මතට **ඇදගෙන දාන්න** (මුල් පතට ඇදගෙන දැමීමත් හැක). ඉන් පසු:
+   - title එක **drag** කර තැන තීරණය කරන්න (එය පතේ එකම එක title එකක් පමණි — දෙවරක් ඇඳේ නැත).
+   - **කොනේ ඇති රවුම් grip** එකෙන් හෝ පතේ පහළ ඇති **slider** (−/+ ඇතුළුව) එකෙන් විශාලත්වය 15%–125% අතර සකසන්න.
+   - **↺ / ↻** වලින් කරකවා, **Reset** වලින් මුල් තැනට ගන්න.
 5. **මාතෘකාව:** දායකයාගේ නමට උඩින් ඇති කොටුවේ පින්කම / ඉදිකිරීමේ මාතෘකාව ලියන්න. එය පතේ හිස් තැනේ උඩින්, **මැදට වන්නට මාතෘකාවක් ලෙස** යෙදේ; දිග වැඩිනම් සුදුසු පේළි කිහිපයකට කැඩේ.
 6. දායකයාගේ නම හා දායකත්වය ලියා **පුණ්‍යානුමෝදනා ඡේදය සාදන්න** ඔබන විට, පතේ ඇති **හිස් placeholder එක හඳුනාගෙන** එහි මාතෘකාවට පහළින් පුණ්‍යානුමෝදනා ඡේදය ලියැවේ.
 
@@ -114,11 +120,15 @@ iPhone Home Screen web apps, Safari ගේ storage එකෙන් **වෙන�
 - පතක් panels කිහිපයක grid එකක් නම්, ඡේදය මධ්‍යයේ තබනු ලැබේ. හිස් තැන වැඩියෙන් පටු banner එකක් නම්, ඡේදය සුදුසු පමණින් කුඩා කර, නොහැකි නම් roomiest panel එකට මාරු වේ.
 - පෙළේ වර්ණය (තද දුඹුරු / ලා) තීරණය වන්නේ ඇඳීමට පෙර එම තැනේ පැහැයෙනි.
 
-### ChatGPT bridge එක (`js/chatgpt.js`)
+### OpenAI image generation (`js/puter.js`, `js/imagegen.js`)
 
-- Web page එකකට native app එකකට type කළ නොහැක; එබැවින් මෙය iPad/Android WebView wrapper එකේ **Chrome DevTools bridge** (`localhost:9222`) හරහා සිදුවේ: tab එකක් විවෘත කර, ඡායාරූප අමුණා, prompt එක ලියා, එවා, පසුව ලැබෙන 3:4 රූපය ගනී.
-- Bridge එක නොමැති browser එකක නම් prompt එක copy කර ChatGPT එකේ paste කර, සාදාගත් ඡායාරූපය **Screenshot paste** හෝ **Screenshot upload** මගින් app එකට දෙන්න.
-- මේ සියල්ල උපාංගය තුළම සිදුවේ; API key එකක් හෝ account එකක් app එකේ තබා නොගැනේ.
+- `js/puter.js` — Puter.js SDK එක **අවශ්‍ය වූ විට පමණක්** `https://js.puter.com/v2/` වලින් load කරයි (රූප සාදන පළමු අවස්ථාවේදී). SDK එක service worker එකේ cache වෙන්නේ නැත, එබැවින් එය සැමවිටම අලුත්ම අනුවාදයයි.
+- `js/imagegen.js` — `puter.ai.txt2img({ prompt, model, quality, ratio: { w: 3, h: 4 }, input_images: [ref1, ref2] })` අමතයි. `input_images` ලෙස යන්නේ **ඉහත ඡායාරූප දෙකම පමණි** (Ref 1 = දායකයා, Ref 2 = පිංකම).
+- Model id එකේ `openai:` prefix එකෙන් එය OpenAI වෙත යවනු ලැබේ. Prompt එක `BASE_PROMPT` තුළ ඇති අතර, එය prompt copy/upload/flow එකට නොවෙනස්වම යයි.
+- දෝෂ: `moderation_flagged`, `upstream_failed`, `insufficient_funds` වැනි codes Sinhala පණිවිඩ බවට පත් වේ.
+- අවසන් පත **PNG**, **PDF (A4)**, **Print** හෝ **WhatsApp / share** මගින් බෙදාගැනීම දක්වාම උපාංගය තුළම සිදුවේ.
+
+**වැදගත් — offline:** image model එකට internet අවශ්‍යයි. App shell එක offline ලෙස load වුණත්, පත සාදන්නට internet සහ Puter.js SDK එක අවශ්‍යයි. කලින් සාදාගත් පතක් සුරැකී තිබේ නම් එයින් PNG/PDF සෑදීම offline වේ.
 
 ## පත සෑදීම, PNG, PDF, print, share
 
@@ -170,7 +180,9 @@ npx serve .
 | Approve Key වැරදිය | Request Key එක සහ Approve Key එක එකම උපාංගයේ එකම app එකට අයත්දැයි බලන්න; whitespace ඉවත් කරන්න. |
 | iPhone installed app එකේ නැවත activate ඉල්ලයි | App එක දැන් localStorage, `pnm_activation` cookie සහ IndexedDB යන තැනක verified පිටපත් තබයි. Safari තුළ activate කර පසුව install කළා නම්, Success/Install තිරයේ Transfer code එක installed app එකේ Transfer code කොටුවට paste කරන්න. පළමුව Home Screen එකට එකතු කර installed app එක තුළ activate කිරීම වඩාත්ම විශ්වාසදායකයි. |
 | PDF/PNG බාගත නොවේ | Browser downloads අවසර දෙන්න; private browsing එකෙන් බැහැර වන්න. |
-| ChatGPT එකට සම්බන්ධ නොවේ | ChatGPT app එක විවෘත කරන්න. නොහැකි නම් **Prompt copy** කර ChatGPT එකේ paste කර, ලැබෙන පත **Screenshot upload** මගින් දෙන්න. |
+| පත සාදන්නේ නැති වී හෝ දෝෂයක් පෙන්වයි | Internet connection එක බලන්න (Puter.js SDK එක js.puter.com වලින් load වේ). Model dropdown එකෙන් `gpt-image-2.6-flare` හෝ `gpt-image-2` උත්සාහ කරන්න; Sinhala දෝෂ පණිවිඩය අනුව (limit / moderation / network) නැවත උත්සාහ කරන්න. |
+| ඡායාරූප දෙකම අවශ්‍ය යැයි කියයි | **Ref 1** (දායකයා) සහ **Ref 2** (පිංකම) දෙකම එකතු කරන්න; එකක් පමණක් ඇති විට පත සාදන්නේ නැත. |
+| Title එක දෙවරක් පෙනේ | Title එක පෙරදසුනේ ඇත්තේ එක් element එකක් ලෙසය; එය canvas එකේ අඳින්නේ නැත. පැරණි version එකක් නම් service worker cache එක refresh කරන්න (`sw.js` `CACHE_NAME` bump). |
 | පතේ හිස් තැන හඳුනාගැනීම වැරදියි | **පෙළ ස්ථානය සකසන්න** මගින් කොටුව අතින් තබා **සුරකින්න**. |
 
 ## ගොනු ව්‍යුහය
@@ -188,7 +200,7 @@ web app/
   js/render.js
   js/poster.js
   js/imagegen.js
-  js/chatgpt.js
+  js/puter.js
   js/detect.js
   js/overlay.js
   js/ai.js
