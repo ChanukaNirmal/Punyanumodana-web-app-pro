@@ -62,14 +62,21 @@ try {
     return true;
   })()`);
 
-  // 56. The photo of the pinkama/construction is required (slot 2).
+  // Both references are required: the donor's photo (slot 1) and the
+  // pinkama/construction's (slot 2).
   await page.evaluate(`(async () => {
     const input = document.getElementById('refInput');
     const blob = await fetch('tools/out/ref.png').then((r) => r.blob());
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([blob], 'ref.png', { type: 'image/png' }));
-    input.files = transfer.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const pick = async (slot) => {
+      document.querySelector('.ref-pick[data-slot="' + slot + '"]').click();
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], 'ref.png', { type: 'image/png' }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 300));
+    };
+    await pick('donor');
+    await pick('primary');
     return true;
   })()`);
   await page.waitFor("document.getElementById('refsCard').classList.contains('is-ready')", 20000);

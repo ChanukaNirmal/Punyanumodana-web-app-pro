@@ -49,8 +49,14 @@ import {
   timestampName
 } from "./render.js";
 import { TITLE_VARIANTS, loadTitleImage, paintAiTopic } from "./poster.js";
-import { buildPrompt, saveChatRequest } from "./imagegen.js";
-import { runChatGptInbox, openChatGpt } from "./chatgpt.js";
+import {
+  DEFAULT_IMAGE_MODEL,
+  IMAGE_MODELS,
+  buildPrompt,
+  generateArtwork,
+  isKnownModel,
+  saveChatRequest
+} from "./imagegen.js";
 import { detectPlaceholder } from "./detect.js";
 import {
   bindTitleInteractions,
@@ -84,9 +90,14 @@ import { buildReceiptText, donationExamples } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 
-const REF_SLOTS = ["donor", "primary", "secondary"];
+/**
+ * The two references OpenAI is given: Ref 1 the donor's photo, Ref 2 the
+ * photo of the Pinkama / construction. The order matters: it is the order in
+ * the prompt (and so the order GPT Image sees them).
+ */
+const REF_SLOTS = ["donor", "primary"];
 
-/** The ChatGPT sheet is drawn in 3:4 portrait; the stage falls back to it. */
+/** The GPT Image sheet is drawn in 3:4 portrait; the stage falls back to it. */
 const SHEET_ASPECT = 3 / 4;
 
 /**
@@ -94,10 +105,10 @@ const SHEET_ASPECT = 3 / 4;
  * the region overlay, the final render and the saved copy.
  */
 const state = {
-  refs: { donor: null, primary: null, secondary: null },
+  refs: { donor: null, primary: null },
   titleVariant: getTitleVariant(),
   styleVariant: getStyleVariant(),
-  /** The ChatGPT sheet as it was received (the final render starts from it). */
+  /** The GPT Image sheet as it was received (the final render starts from it). */
   sheet: null,
   /** Sheet + extra band, shown on the stage and drawn under the title. */
   composed: null,
@@ -109,6 +120,9 @@ const state = {
   alternate: null,
   titleImage: null,
   titleBox: null,
+  /** Per title artwork: the box the user last placed (Reset brings it back). */
+  titleDefaults: {},
+  imageModel: readImageModel(),
   designing: false,
   designAbort: null,
   requestKey: "",
@@ -219,7 +233,7 @@ async function init() {
   await editor;
 }
 
-/** Restore the saved ChatGPT sheet and reference photos. */
+/** Restore the saved generated sheet and reference photos. */
 async function startEditor() {
   await ensureFont();
   refreshPromptPreview();
@@ -488,7 +502,18 @@ function setupStaticEvents() {
   $("designBtn").addEventListener("click", designTemplate);
   $("pasteTemplateBtn").addEventListener("click", pasteTemplate);
   $("copyPromptBtn").addEventListener("click", copyPrompt);
-  $("openChatGptBtn").addEventListener("click", openChatGptPrompt);
+  const modelSelect = $("imageModel");
+  if (modelSelect) {
+    modelSelect.innerHTML = IMAGE_MODELS
+      .map((item) => '<option value="' + item.id + '">' + item.label + "</option>")
+      .join("");
+    if (!isKnownModel(state.imageModel)) state.imageModel = DEFAULT_IMAGE_MODEL;
+    modelSelect.value = state.imageModel;
+    modelSelect.addEventListener("change", () => {
+      state.imageModel = isKnownModel(modelSelect.value) ? modelSelect.value : DEFAULT_IMAGE_MODEL;
+      writeSetting("imageModel", state.imageModel);
+    });
+  }
   $("eventDate").addEventListener("change", () => {
     refreshPromptPreview();
     if (state.sheet) schedulePreviewRender();
@@ -510,6 +535,10 @@ function setupStaticEvents() {
   $("includeDharma").addEventListener("change", () => {
     updateDharmaOption();
     schedulePdfRefresh();
+  });
+  ["photoCount", "templateSize"].forEach((id) => {
+    const node = $(id);
+    if (node) node.setAttribute("dir", "ltr");
   });
   updatePirithOption();
   updateDharmaOption();
@@ -849,11 +878,21 @@ function onTopicEdited() {
 }
 
 function onTitlePicked(event) {
-  state.titleVariant = TITLE_VARIANTS.some((item) => item.id === event.target.value)
+  // A drag that ends over the picker also fires "change"; the drop handler on
+  // the stage is the one that places it.
+  if (state.pendingDrag) return;
+  const next = TITLE_VARIANTS.some((item) => item.id === event.target.value)
     ? event.target.value
     : "title1";
+  if (next === state.titleVariant) return;
+  // Remember where the previous artwork was placed, then give the new artwork
+  // its own remembered place (or its default).
+  if (state.titleBox) state.titleDefaults[state.titleVariant] = normalizeTitleBox(state.titleBox);
+  state.titleVariant = next;
   setTitleVariant(state.titleVariant);
-  // The title is a local overlay, so only the preview has to be repainted.
+  if (state.sheet) {
+    state.titleBox = prepareTitleBox(state.titleImage, state.titleDefaults[next] || defaultTitleBox());
+  }
   applyTitleVariant();
 }
 
@@ -903,13 +942,16 @@ async function clearReference(slot) {
 
 function updatePhotoCount() {
   const count = REF_SLOTS.filter((slot) => state.refs[slot]).length;
-  $("photoCount").textContent = state.refs.primary
-    ? count + " / 3 ඡායාරූප"
-    : count + " / 2 අවශ්‍ය";
-  $("refsCard").classList.toggle("is-ready", Boolean(state.refs.primary));
+  $("photoCount").textContent = count + " / " + REF_SLOTS.length + " ඡායාරූප";
+  $("refsCard").classList.toggle("is-ready", count === REF_SLOTS.length);
 }
 
-let activeRefSlot = "primary";
+/** Both references are required: GPT Image is given exactly these two. */
+function missingReferences() {
+  return REF_SLOTS.filter((slot) => !state.refs[slot]);
+}
+
+let activeRefSlot = "donor";
 
 function pickReference(slot) {
   activeRefSlot = REF_SLOTS.includes(slot) ? slot : "primary";
@@ -988,7 +1030,7 @@ async function restoreReferences() {
 }
 
 /* ------------------------------------------------------------------ */
-/* The prompt that is sent to ChatGPT                                  */
+/* The prompt that is sent to OpenAI GPT Image                         */
 /* ------------------------------------------------------------------ */
 
 function currentEventDate() {
@@ -997,14 +1039,14 @@ function currentEventDate() {
 }
 
 function currentPrompt() {
-  return buildPrompt({ eventDate: currentEventDate() });
+  return buildPrompt();
 }
 
 function refreshPromptPreview() {
   const prompt = currentPrompt();
   $("promptPreview").textContent = prompt;
   const photos = REF_SLOTS.filter((slot) => state.refs[slot]).length;
-  $("promptMeta").textContent = prompt.length + " අකුරු · ඡායාරූප " + photos;
+  $("promptMeta").textContent = prompt.length + " අකුරු · reference " + photos + "/" + REF_SLOTS.length;
   const dateHint = $("eventDateHint");
   if (dateHint) {
     dateHint.textContent = currentEventDate()
@@ -1015,34 +1057,18 @@ function refreshPromptPreview() {
 
 async function copyPrompt() {
   const prompt = currentPrompt();
-  await copyText(prompt, "ChatGPT prompt එක copy කරන ලදී. ChatGPT එකේ paste කරන්න.");
-}
-
-function openChatGptPrompt() {
-  const prompt = currentPrompt();
-  saveChatRequest({
-    prompt,
-    eventDate: currentEventDate(),
-    images: REF_SLOTS.filter((slot) => state.refs[slot]),
-    browser: navigator.userAgent
-  });
-  if (!openChatGpt(prompt)) {
-    copyPrompt();
-    showToast("ChatGPT විවෘත කළ නොහැක. Prompt එක copy කළා; ChatGPT එකේ paste කරන්න.");
-    return;
-  }
-  setDesignStatus("ChatGPT විවෘත විය. එහි prompt එක paste කර, ඡායාරූප 3 ද අමුණන්න. පත සාදාගත් පසු මෙම app එකට ආපසු එන්න.", "info");
+  await copyText(prompt, "OpenAI prompt එක copy කරන ලදී.");
 }
 
 /* ------------------------------------------------------------------ */
-/* ChatGPT template (the whole sheet is made by ChatGPT)               */
+/* OpenAI template (the whole sheet is made by GPT Image via Puter.js) */
 /* ------------------------------------------------------------------ */
 
 /**
- * Hand the brief and the photos to the ChatGPT app, then take the sheet it
- * paints straight into the preview. The bridge is optional: when it is not
- * available the exact prompt is kept locally and the screenshot can be
- * pasted/uploaded, which produces the same sheet.
+ * Send the brief and the two reference photos to OpenAI GPT Image through
+ * Puter.js, then take the sheet it paints straight into the preview. If
+ * generation fails the exact prompt is kept locally, so a sheet can still be
+ * finished elsewhere and pasted/uploaded.
  */
 async function designTemplate() {
   if (state.designing) return null;
@@ -1062,10 +1088,8 @@ async function designTemplate() {
     setFieldError("donation", "donationError", "දායකත්වය ඇතුළත් කරන්න.");
     valid = false;
   }
-  if (!state.refs.primary) {
-    $("refError").textContent = "පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපයක් (2 වැනි කොටුව) අවශ්‍යයි.";
-    $("refError").hidden = false;
-    $("refsCard").classList.add("has-error");
+  if (missingReferences().length) {
+    showReferenceError();
     valid = false;
   }
   if (!valid) {
@@ -1077,92 +1101,92 @@ async function designTemplate() {
   }
 
   const prompt = currentPrompt();
-  saveChatRequest({
+  const request = {
     prompt,
     eventDate: currentEventDate(),
-    images: REF_SLOTS.filter((slot) => state.refs[slot]),
+    images: REF_SLOTS.filter((slot) => state.refs[slot]).length,
+    model: state.imageModel,
     browser: navigator.userAgent
-  });
+  };
+  saveChatRequest(request);
   setDesignBusy(true);
   state.designing = true;
-  const controller = new AbortController();
-  state.designAbort = controller;
+  const started = Date.now();
+  const ticker = window.setInterval(() => {
+    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+    setDesignStatus("OpenAI GPT Image පත සාදමින්... (" + seconds + "s) · තත්පර 15–60ක් ගත විය හැක.", "info");
+  }, 1000);
   try {
-    setDesignStatus("ඡායාරූප ChatGPT ට යවමින්...", "info");
-    const result = await runChatGptInbox({
+    setDesignStatus("Puter.js මගින් reference ඡායාරූප 2 OpenAI ට යවමින්...", "info");
+    const result = await generateArtwork({
       prompt,
-      files: referenceFiles(),
-      signal: controller.signal,
-      onStatus: (status) => {
-        if (status.phase === "waiting") {
-          setDesignStatus("ChatGPT පත සාදමින්... " + chatPhaseLabel(status), "info");
-        } else {
-          setDesignStatus(chatPhaseLabel(status), "info");
-        }
-      }
+      inputImages: referenceFiles(),
+      model: state.imageModel,
+      onStart: (message) => setDesignStatus(message, "info")
     });
-    setDesignStatus("ChatGPT පත ලැබුණි. පෙරදසුනට එකතු කරමින්...", "info");
-    await applyGeneratedTemplate(result.dataUrl);
-    setDesignStatus("ChatGPT පත සාදන ලදී. title එක අවශ්‍ය තැනට ඇදගෙන ලොකු/කුඩා කරන්න.", "done");
-    showToast("ChatGPT පත සාදන ලදී.");
+    window.clearInterval(ticker);
+    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+    setDesignStatus("GPT Image පත ලැබුණි (" + seconds + "s, " + (result.quality || "xhigh") + " quality). පෙරදසුනට එකතු කරමින්...", "info");
+    const sheet = await applyGeneratedTemplate(result.src);
+    if (sheet) {
+      setDesignStatus("OpenAI පත සාදන ලදී. title එක ඇදගෙන, කොනෙන් හෝ slider එකෙන් ලොකු/කුඩා කරන්න.", "done");
+      showToast("OpenAI පත සාදන ලදී.");
+    }
     return state.sheet;
   } catch (error) {
-    if (error && error.name === "AbortError") {
-      setDesignStatus("පත සෑදීම නතර කරන ලදී.", "info");
-      return null;
-    }
-    // Any bridge failure stops at the same place: the brief is already saved so
-    // the user can finish the sheet in ChatGPT and paste the screenshot.
-    saveChatRequest({
-      prompt,
-      eventDate: currentEventDate(),
-      images: REF_SLOTS.filter((slot) => state.refs[slot]),
-      browser: navigator.userAgent
-    });
+    // Keep exactly what was sent, so the prompt can still be reused elsewhere.
+    saveChatRequest(request);
     setDesignStatus(designErrorText(error), "error");
+    showToast("පත සෑදීමට නොහැක. විස්තර බලන්න.");
     return null;
   } finally {
+    window.clearInterval(ticker);
     state.designing = false;
     state.designAbort = null;
     setDesignBusy(false);
   }
 }
 
+/**
+ * The two references, in prompt order: donor first, Pinkama second. They are
+ * passed to Puter as real File objects, which `puter.ai.txt2img()` accepts as
+ * `input_images`.
+ */
 function referenceFiles() {
+  const names = { donor: "ref-1-donor", primary: "ref-2-pinkama" };
   return REF_SLOTS
-    .map((slot) => state.refs[slot] && state.refs[slot].blob)
+    .map((slot) => state.refs[slot] && state.refs[slot].blob ? { slot, blob: state.refs[slot].blob } : null)
     .filter(Boolean)
-    .map((blob, index) => new File([blob], "reference-" + (index + 1) + ".jpg", { type: blob.type || "image/jpeg" }));
+    .map(({ slot, blob }) => {
+      const type = blob.type || "image/jpeg";
+      const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
+      return new File([blob], names[slot] + "." + ext, { type });
+    });
 }
 
-function chatPhaseLabel(status) {
-  switch (status.phase) {
-    case "connect":
-      return "ChatGPT app එක සම්බන්ධ කරමින්...";
-    case "tab":
-      return "ChatGPT විවෘත වන තුරු බලා සිටී...";
-    case "compose":
-      return "ChatGPT විවෘත කරමින්...";
-    case "typing":
-      return status.attached && status.attached.length
-        ? "ඡායාරූප " + status.attached.length + "ක් අමුණා, prompt එක ලියමින්..."
-        : "prompt එක ChatGPT box එකට ලියමින්...";
-    case "waiting": {
-      const seconds = Math.max(0, Math.round((status.elapsed || 0) / 1000));
-      return seconds > 2 ? "ChatGPT පත සාදමින්... " + seconds + "s" : "ChatGPT පත සාදමින්...";
-    }
-    default:
-      return "ChatGPT සමඟ කටයුතු කරමින්...";
-  }
+function showReferenceError() {
+  const missing = missingReferences();
+  if (!missing.length) return false;
+  const labels = missing.map((slot) => slot === "donor"
+    ? "Ref 1 · දායකයාගේ ඡායාරූපය"
+    : "Ref 2 · පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපය");
+  $("refError").textContent = labels.join(" හා ") + " අවශ්‍යයි.";
+  $("refError").hidden = false;
+  $("refsCard").classList.add("has-error");
+  return true;
+}
+
+function readImageModel() {
+  const saved = readSetting("imageModel", DEFAULT_IMAGE_MODEL);
+  return isKnownModel(saved) ? saved : DEFAULT_IMAGE_MODEL;
 }
 
 function designErrorText(error) {
   if (!error) return "පත සෑදීමේ දෝෂයක්.";
-  const reason = error.message || String(error);
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return "අන්තර්ජාලය නොමැත. ChatGPT app එකට යා නොහැක. Prompt එක copy කර ChatGPT app එකේම පත සාදා, screenshot එක paste කරන්න.";
+    return "අන්තර්ජාලය නොමැත. OpenAI පතක් සෑදීමට internet අවශ්‍යයි.";
   }
-  return reason + " Prompt එක copy කර ChatGPT app එකේම පත සාදා, screenshot එක \"Screenshot paste\" මගින් එක් කළ හැක.";
+  return error.message || String(error);
 }
 
 function setDesignStatus(message, kind) {
@@ -1174,17 +1198,49 @@ function setDesignStatus(message, kind) {
 function setDesignBusy(on) {
   $("designBtn").disabled = Boolean(on);
   $("designBtn").classList.toggle("is-working", Boolean(on));
-  $("designBtnText").textContent = on ? "ChatGPT පත සාදමින්..." : "ChatGPT එකෙන් පත සාදන්න";
+  $("designBtnText").textContent = on ? "OpenAI පත සාදමින්..." : "AI එකෙන් පත සාදන්න";
+  const model = $("imageModel");
+  if (model) model.disabled = Boolean(on);
   setStageBusy(on);
-  if (on) setDesignStatus("", "info");
 }
 
-function loadImageElement(dataUrl) {
+/**
+ * Decode a generated image. Puter returns an <img> that may still be loading,
+ * or a URL / data URI: the source is resolved, drawn into an offscreen canvas
+ * at once (so a later URL expiry cannot lose it) and decoded again from there.
+ */
+async function loadImageElement(source) {
+  let resolved = source;
+  if (source && typeof source === "object") {
+    if (source.complete === false) {
+      await new Promise((resolve, reject) => {
+        const done = () => resolve();
+        source.addEventListener("load", done, { once: true });
+        source.addEventListener("error", () => reject(new Error("ලැබුණු රූපය කියවිය නොහැක.")), { once: true });
+        window.setTimeout(done, 30000);
+      });
+    }
+    resolved = source.currentSrc || source.src || String(source);
+  }
+  const image = await new Promise((resolve, reject) => {
+    const element = new Image();
+    element.crossOrigin = "anonymous";
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error("ලැබුණු රූපය කියවිය නොහැක."));
+    element.src = String(resolved);
+  });
+  if (!image.naturalWidth) return image;
+  // Freeze the pixels now: signed URLs expire and blobs can be revoked.
+  const copy = document.createElement("canvas");
+  copy.width = image.naturalWidth;
+  copy.height = image.naturalHeight;
+  const ctx = copy.getContext("2d");
+  ctx.drawImage(image, 0, 0);
   return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("ChatGPT ලබා දුන් රූපය කියවිය නොහැක."));
-    image.src = dataUrl;
+    const frozen = new Image();
+    frozen.onload = () => resolve(frozen);
+    frozen.onerror = () => reject(new Error("ලැබුණු රූපය කියවිය නොහැක."));
+    frozen.src = copy.toDataURL("image/png");
   });
 }
 
@@ -1220,11 +1276,10 @@ function headingFits(region) {
 }
 
 async function applyGeneratedTemplate(source) {
-  setBusy(true, "ChatGPT පත මෙම app එකට ගනිමින්...");
+  setBusy(true, "පත මෙම app එකට ගනිමින්...");
   try {
     const sheet = await loadSheetFromSource(source);
     await commitSheet(sheet);
-    showToast("ChatGPT පත පෙරදසුනට එකතු විය.");
     return sheet;
   } catch (error) {
     const message = error.message || "පත ගැනීමට නොහැක.";
@@ -1321,7 +1376,7 @@ function readAsDataUrl(file) {
   });
 }
 
-/** Take the ChatGPT screenshot straight from the clipboard. */
+/** Take an image straight from the clipboard. */
 async function pasteTemplate() {
   setBusy(true, "Clipboard එක බලමින්...");
   const types = [];
@@ -1339,7 +1394,7 @@ async function pasteTemplate() {
   }
   setBusy(false);
   if (!types.length) {
-    showToast("Clipboard එකේ රූපයක් නැත, හෝ අවසරය නැත. Side panel එකේ ඇති පෙට්ටියට screenshot එක paste කරන්න.");
+    showToast("Clipboard එකේ රූපයක් නැත, හෝ අවසරය නැත. පහළ පෙට්ටියට රූපය paste කරන්න හෝ ගොනුවක් තෝරන්න.");
     openPasteBox();
     return;
   }
@@ -1347,12 +1402,12 @@ async function pasteTemplate() {
   await applyGeneratedTemplate(source);
 }
 
-/** A large box that accepts a Ctrl/⌘+V paste of the ChatGPT screenshot. */
+/** A large box that accepts a Ctrl/⌘+V paste of a saved sheet. */
 function openPasteBox() {
   const html = [
-    "<p class=\"eyebrow\">ChatGPT පත</p>",
-    "<h2>Screenshot එක paste කරන්න</h2>",
-    "<p class=\"modal-lede\">ChatGPT එකේ සාදාගත් පත screenshot කරගෙන, මෙම කොටුවේ ඇතුළත paste කරන්න. පසුව app එක හිස් තැන ස්වයංක්‍රීයව හඳුනාගනී.</p>",
+    "<p class=\"eyebrow\">පත එකතු කරන්න</p>",
+    "<h2>රූපය paste කරන්න</h2>",
+    "<p class=\"modal-lede\">OpenAI / වෙනත් තැනක සාදාගත් පතක් හෝ එහි screenshot එකක් මෙම කොටුවේ ඇතුළත paste කරන්න. පසුව app එක හිස් තැන ස්වයංක්‍රීයව හඳුනාගනී.</p>",
     "<div id=\"pasteDrop\" class=\"paste-drop\" tabindex=\"0\">",
     "<span aria-hidden=\"true\">⇩</span>",
     "<p>මෙතන Ctrl + V (හෝ ⌘ + V) ඔබන්න</p>",
@@ -1408,11 +1463,11 @@ async function resetTemplate() {
   syncStageState();
   showTitleLayer(false);
   renderTemplatePreview();
-  showToast("ChatGPT පත ඉවත් කරන ලදී. නැවත සාදන්න.");
+  showToast("පත ඉවත් කරන ලදී. නැවත සාදන්න.");
 }
 
 /* ------------------------------------------------------------------ */
-/* Preview: the ChatGPT sheet + the draggable title                    */
+/* Preview: the generated sheet + the draggable title                  */
 /* ------------------------------------------------------------------ */
 
 let previewRenderToken = 0;
@@ -1433,11 +1488,17 @@ async function loadTemplate() {
   }
 }
 
-/** Paint the stage: the sheet, the topic heading, the blessing, the title. */
-function paintStage(ctx, width, height, { outline = false, text = null } = {}) {
+/**
+ * Paint what the preview canvas owns: the topic heading and the "paragraph
+ * goes here" hint. The title artwork is deliberately NOT drawn here: it is the
+ * DOM element on top of the canvas (see paintTitleElement), and baking it in
+ * both places is what left two slightly different titles on screen.
+ */
+function paintStage(ctx, width, height, { text = null } = {}) {
+  const region = state.region || normalizeRegion(DEFAULT_REGION);
   const topic = currentTopic();
   if (topic) {
-    paintAiTopic(ctx, state.region, topic, {
+    paintAiTopic(ctx, region, topic, {
       width,
       height,
       align: state.align === "middle" ? "middle" : "top",
@@ -1463,9 +1524,6 @@ function paintStage(ctx, width, height, { outline = false, text = null } = {}) {
     ctx.fillText("පුණ්‍යානුමෝදනා ඡේදය මෙහි ලියැවේ", box.x + box.width / 2, box.y + box.height / 2);
     ctx.restore();
   }
-  if (state.titleImage && state.titleBox) {
-    bakeTitle(ctx, state.titleImage, state.titleBox, width, height, { outline });
-  }
 }
 
 async function renderTemplatePreview() {
@@ -1490,62 +1548,144 @@ async function renderTemplatePreview() {
   ctx.drawImage(preview, 0, 0);
   // The topic heading is painted at the top of the empty panel, so the user can
   // see where the blessing will start before the text is generated.
-  paintStage(ctx, canvas.width, canvas.height, { outline: true });
+  paintStage(ctx, canvas.width, canvas.height);
   positionTitleLayer();
   updateTemplateMeta();
   if (state.result) markResultStale();
 }
 
+/* ------------------------------------------------------------------ */
+/* Title on the stage                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Where the title is drawn, as a share of the stage. The stage is exactly the
+ * sheet (its canvas fills it), so this is the same space the canvas bake uses.
+ */
+function titleStageRect() {
+  const stage = $("templateStage");
+  return stage ? stage.getBoundingClientRect() : null;
+}
+
+/** Write the box into the title element on the stage. One place does this. */
+function paintTitleElement(box = state.titleBox, full = true) {
+  const element = $("titleBox");
+  const rect = titleStageRect();
+  if (!element || !box || !rect || !rect.width) return;
+  element.style.left = (box.x * rect.width) + "px";
+  element.style.top = (box.y * rect.height) + "px";
+  element.style.width = (box.w * rect.width) + "px";
+  element.style.aspectRatio = String(1 / (Number(box.aspect) || 319 / 1331));
+  element.style.transform = "rotate(" + (Number(box.rotation) || 0) + "deg)";
+  element.style.transformOrigin = "0 0";
+  if (full) {
+    element.dataset.scale = String(Math.round(box.w * 100));
+    element.dataset.rotation = String(Math.round(Number(box.rotation) || 0));
+  }
+  syncTitleScale();
+}
+
+/**
+ * The title element is the one and only copy shown on the stage: the preview
+ * canvas keeps the sheet, the topic heading and the "paragraph goes here" hint,
+ * but never the title. (It used to be painted in both, which stacked two
+ * titles at slightly different sizes.)
+ */
 function positionTitleLayer() {
   if (!state.sheet || !state.titleBox) {
     showTitleLayer(false);
     return;
   }
-  chooseTitleBoxSize();
-  const box = $("titleBox");
-  const stage = $("templateStage");
-  const canvas = $("templatePreview");
-  const stageRect = stage.getBoundingClientRect();
-  const canvasRect = canvas.getBoundingClientRect();
-  if (!stageRect.width) return;
-  const left = canvasRect.left - stageRect.left;
-  const top = canvasRect.top - stageRect.top;
-  box.style.left = (left + state.titleBox.x * canvasRect.width) + "px";
-  box.style.top = (top + state.titleBox.y * canvasRect.height) + "px";
-  box.style.width = (state.titleBox.w * canvasRect.width) + "px";
-  box.style.transform = "rotate(" + (Number(state.titleBox.rotation) || 0) + "deg)";
-  box.style.transformOrigin = "0 0";
-}
-
-/**
- * The preview shows the sheet itself; the embedded element gets the artwork
- * scaled to the same box the canvas drew.
- */
-function chooseTitleBoxSize() {
-  const box = $("titleBox");
-  if (box && state.titleBox) {
-    box.style.transformOrigin = "0 0";
-    box.style.aspectRatio = String(1 / (state.titleBox.aspect || (319 / 1331)));
-  }
+  paintTitleElement(state.titleBox);
 }
 
 function showTitleLayer(visible) {
   const layer = $("titleLayer");
-  if (!layer) return;
-  layer.hidden = !visible;
+  const tools = $("titleTools");
+  const hint = $("titleHint");
+  if (layer) layer.hidden = !visible;
+  if (tools) tools.hidden = !visible;
+  if (hint) hint.hidden = !visible;
   if (!visible) return;
-  applyTitleVariant();
   positionTitleLayer();
 }
 
 async function applyTitleVariant() {
   const image = await loadTitleImage(state.titleVariant);
   state.titleImage = image;
-  if (!state.sheet) return;
-  state.titleBox = prepareTitleBox(image, state.titleBox || getTitleBox());
+  const target = TITLE_VARIANTS.find((item) => item.id === state.titleVariant);
   const thumb = $("titleBoxImage");
-  if (thumb) thumb.src = TITLE_VARIANTS.find((item) => item.id === state.titleVariant).src;
+  if (thumb && target) thumb.src = target.src;
+  if (!state.sheet) return;
+  state.titleBox = prepareTitleBox(
+    image,
+    (state.titleBox && normalizeTitleBox(state.titleBox)) || state.titleDefaults[state.titleVariant] || getTitleBox()
+  );
   await renderTemplatePreview();
+}
+
+/** Percent shown in the tools bar: the title's width against an 84 % sheet. */
+function scalePercent(box = state.titleBox) {
+  return Math.max(1, Math.round(((box ? box.w : 0.84) / 0.84) * 100));
+}
+
+function syncTitleScale() {
+  const label = $("titleScaleLabel");
+  const range = $("titleScale");
+  const tools = $("titleTools");
+  if (label) label.textContent = scalePercent() + "%";
+  if (range) {
+    // Clamp so a title wider than the slider's range still shows its value.
+    const value = Math.min(125, Math.max(15, scalePercent()));
+    if (document.activeElement !== range) range.value = String(value);
+  }
+  if (tools && state.titleBox) {
+    tools.dataset.rotation = String(Math.round(Number(state.titleBox.rotation) || 0));
+    tools.hidden = !state.sheet;
+  }
+}
+
+/** Save the box and repaint everything that shows the title. */
+function commitTitleBox(next, { render = true } = {}) {
+  const prepared = prepareTitleBox(state.titleImage, next);
+  state.titleBox = normalizeTitleBox(prepared) || prepared;
+  if (state.titleBox && prepared.aspect) state.titleBox.aspect = prepared.aspect;
+  const saved = normalizeTitleBox(state.titleBox);
+  if (saved) setTitleBox(saved);
+  updateTemplateMeta();
+  if (render) renderTemplatePreview();
+}
+
+/**
+ * Scale the title about its centre, keeping it inside the sheet. Used by the
+ * slider and the −/+ buttons, so the size can be set exactly, not only by
+ * dragging a corner.
+ */
+function setTitleScale(percent) {
+  if (!state.titleBox) return;
+  const box = state.titleBox;
+  const aspect = Number(box.aspect) || 319 / 1331;
+  const w = Math.max(0.15, Math.min(1.25, (percent / 100) * 0.84));
+  const cx = box.x + box.w / 2;
+  const cy = box.y + (box.w * aspect) / 2;
+  let x = cx - w / 2;
+  let y = cy - (w * aspect) / 2;
+  // A title pushed past the edge is pulled back just inside the margins.
+  const xLimit = Math.min(0, 1 - w);
+  const yLimit = Math.min(0, 1 - w * aspect);
+  x = Math.max(0, Math.min(x, xLimit));
+  y = Math.max(0, Math.min(y, yLimit));
+  commitTitleBox({ ...box, x, y, w });
+}
+
+function stepTitleScale(delta) {
+  if (!state.titleBox) return;
+  setTitleScale(scalePercent() + delta);
+}
+
+function rotateTitle(delta) {
+  if (!state.titleBox) return;
+  commitTitleBox({ ...state.titleBox, rotation: (Number(state.titleBox.rotation) || 0) + delta });
 }
 
 /** Pointer drag/resize for the title on the stage. Safe to call twice. */
@@ -1553,68 +1693,120 @@ function bindTitleStage() {
   if (titleBinding) return;
   const box = $("titleBox");
   if (!box) return;
-  const stage = $("templateStage");
-  if (!stage) return;
-  titleBinding = bindTitleInteractions(box, { element: box }, {
+  bindTitleVariantDrop();
+  titleBinding = bindTitleInteractions(box, {
     getBox: () => state.titleBox,
-    stageAspect: () => {
-      const rect = stage.getBoundingClientRect();
-      return rect.width ? rect.height / rect.width : SHEET_ASPECT;
+    getStage: () => ({ el: $("templateStage"), rect: titleStageRect() }),
+    onScale: (ratio) => {
+      // The element already shows the new size; only the label follows live.
+      const label = $("titleScaleLabel");
+      if (label && state.dragStartScale) {
+        label.textContent = Math.round(state.dragStartScale * ratio) + "%";
+      }
     },
-    commit: (next) => {
-      state.titleBox = prepareTitleBox(state.titleImage, next);
-      positionTitleLayer();
-      drawPreviewTitleOnly();
+    onEnd: (next) => {
+      if (!next) return;
+      if (!next.moved || next.mode === "move") {
+        // A move changed only the position (the element already shows it) and
+        // a plain tap changed nothing: persist both without repainting.
+        commitTitleBox(next, { render: false });
+        return;
+      }
+      commitTitleBox(next);
     }
   });
-  let commitTimer = 0;
-  window.addEventListener("pointerup", () => {
-    if (!state.titleBox || !state.sheet) return;
-    const saved = normalizeTitleBox(state.titleBox);
-    if (!saved) return;
-    setTitleBox(saved);
-    window.clearTimeout(commitTimer);
-    commitTimer = window.setTimeout(() => renderTemplatePreview(), 120);
-  });
-  rotateTitle(-3, $("rotateLeftBtn"));
-  rotateTitle(3, $("rotateRightBtn"));
+  const onDown = () => {
+    state.dragStartScale = scalePercent();
+  };
+  box.addEventListener("pointerdown", onDown, true);
+  rotateTitleButton(-3, $("rotateLeftBtn"));
+  rotateTitleButton(3, $("rotateRightBtn"));
   const resetBtn = $("resetTitleBtn");
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
-      state.titleBox = prepareTitleBox(state.titleImage, defaultTitleBox());
-      setTitleBox(normalizeTitleBox(state.titleBox));
-      afterTitleChange();
+      // Reset returns to where this artwork started - the box the user set for
+      // it (or its default) - never to a box saved for a different artwork.
+      const target = state.titleDefaults[state.titleVariant] || getTitleBox() || defaultTitleBox();
+      state.titleDefaults[state.titleVariant] = normalizeTitleBox(target);
+      commitTitleBox(target);
     });
   }
+  const range = $("titleScale");
+  if (range) {
+    const live = () => setTitleScale(Number(range.value));
+    range.addEventListener("input", live);
+    range.addEventListener("change", live);
+  }
+  const smaller = $("titleSmallerBtn");
+  if (smaller) smaller.addEventListener("click", () => stepTitleScale(-5));
+  const bigger = $("titleBiggerBtn");
+  if (bigger) bigger.addEventListener("click", () => stepTitleScale(5));
   window.addEventListener("resize", () => {
     positionTitleLayer();
   });
 }
 
-function rotateTitle(delta, button) {
+function rotateTitleButton(delta, button) {
   if (!button) return;
   button.addEventListener("click", () => {
-    if (!titleBinding || !state.sheet) return;
-    titleBinding.rotate(delta);
-    afterTitleChange();
+    if (!state.sheet) return;
+    rotateTitle(delta);
   });
 }
 
-function afterTitleChange() {
-  positionTitleLayer();
-  renderTemplatePreview();
-}
-
-/** Re-draw the stage while dragging the title: cheap, no heading refit. */
-function drawPreviewTitleOnly() {
-  const canvas = $("templatePreview");
-  if (!canvas || !state.sheet) return;
-  const base = previewCanvas(state.sheet, 900);
-  canvas.width = base.width;
-  canvas.height = base.height;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(base, 0, 0);
-  paintStage(ctx, canvas.width, canvas.height, { outline: true });
+/**
+ * Drag a title artwork from the picker straight onto the stage. Dropping it
+ * also selects that artwork, so the drop is the whole "choose and place" step.
+ */
+function bindTitleVariantDrop() {
+  const stage = $("templateStage");
+  const layer = $("titleLayer");
+  if (!stage || !layer) return;
+  layer.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    stage.classList.add("is-title-drop");
+  });
+  layer.addEventListener("dragleave", () => stage.classList.remove("is-title-drop"));
+  layer.addEventListener("drop", (event) => {
+    const id = event.dataTransfer && event.dataTransfer.getData("text/x-pnm-title");
+    stage.classList.remove("is-title-drop");
+    if (!id) return;
+    event.preventDefault();
+    const rect = titleStageRect();
+    if (!rect || !rect.width) return;
+    const input = Array.from(document.querySelectorAll("input[name=titleVariant]")).find((item) => item.value === id);
+    if (input) input.checked = true;
+    state.titleVariant = id;
+    setTitleVariant(id);
+    const box = state.titleBox || prepareTitleBox(null, getTitleBox());
+    // The drop point becomes the title's centre.
+    const w = box.w;
+    const aspect = 319 / 1331;
+    const x = (event.clientX - rect.left) / rect.width - w / 2;
+    const y = (event.clientY - rect.top) / rect.height - (w * aspect) / 2;
+    applyTitleVariant()
+      .then(() => commitTitleBox({ ...state.titleBox, x, y }))
+      .catch(() => {})
+      .then(() => {
+        showToast("title එක දැමූ තැනට ගෙන ආවා. ඇදගෙන / slider එකෙන් සකසන්න.");
+      });
+  });
+  document.querySelectorAll(".title-card").forEach((card) => {
+    card.setAttribute("draggable", "true");
+    card.addEventListener("dragstart", (event) => {
+      const input = card.parentElement && card.parentElement.querySelector("input[name=titleVariant]");
+      if (!input || !event.dataTransfer) return;
+      event.dataTransfer.setData("text/x-pnm-title", input.value);
+      event.dataTransfer.effectAllowed = "copy";
+      state.pendingDrag = true;
+    });
+    card.addEventListener("dragend", () => {
+      // A plain click after a drag must not count as a choice on its own.
+      window.setTimeout(() => { state.pendingDrag = false; }, 0);
+    });
+  });
 }
 
 function updateRegionOverlay() {
@@ -1635,12 +1827,12 @@ function updateTemplateMeta() {
     $("titleMeta").textContent = "";
     return;
   }
-  $("templateName").textContent = "ChatGPT පත";
-  $("templateSize").textContent = state.sheet.width + " × " + state.sheet.height + " px";
+  $("templateName").textContent = "OpenAI පත";
+  $("templateSize").textContent = state.sheet.width + "×" + state.sheet.height + " px";
   const box = state.titleBox;
   const target = TITLE_VARIANTS.find((item) => item.id === state.titleVariant);
   $("titleMeta").textContent = target
-    ? target.id + " · title " + Math.round((box ? box.w : 0) * 100) + "% විස්තාරය"
+    ? target.id + " · title " + scalePercent(box) + "% · " + Math.round(Number(box && box.rotation) || 0) + "°"
     : "";
 }
 
@@ -1652,17 +1844,17 @@ function markResultStale() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Manual: mark where the blessing goes on the ChatGPT sheet           */
+/* Manual: mark where the blessing goes on the generated sheet         */
 /* ------------------------------------------------------------------ */
 
 /**
- * Every ChatGPT sheet is different, so the app finds the empty panel itself.
+ * Every generated sheet is different, so the app finds the empty panel itself.
  * When the design has no obvious empty area the user draws the box here on the
  * stage, which is the same artwork that will be printed.
  */
 function openRegionEditor() {
   if (!state.sheet) {
-    showToast("පළමුව ChatGPT එකෙන් පතක් සාදාගන්න.");
+    showToast("පළමුව AI එකෙන් පතක් සාදාගන්න.");
     return;
   }
   let working = normalizeRegion(state.region || DEFAULT_REGION);
@@ -1835,10 +2027,9 @@ async function onGenerate(event) {
     $("eventTopic").setAttribute("aria-invalid", "true");
     valid = false;
   }
-  if (!state.refs.primary) {
-    $("refError").textContent = "පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපයක් (2 වැනි කොටුව) අවශ්‍යයි.";
-    $("refError").hidden = false;
-    $("refsCard").classList.add("has-error");
+  const refsMissing = missingReferences().length > 0;
+  if (refsMissing) {
+    showReferenceError();
     valid = false;
   }
   if (!name) {
@@ -1855,7 +2046,7 @@ async function onGenerate(event) {
   }
   if (!valid) {
     const target = !topic ? $("eventTopic")
-      : !state.refs.primary ? $("refsCard")
+      : refsMissing ? $("refsCard")
       : !name ? $("donorName")
       : !donation ? $("donation")
       : $("genderMale");
@@ -1868,7 +2059,7 @@ async function onGenerate(event) {
 }
 
 /**
- * The blessing is written into the panel of the ChatGPT sheet. The paragraph
+ * The blessing is written into the panel of the generated sheet. The paragraph
  * needs somewhere to go, so the sheet is asked for first (once per session).
  */
 async function proceedGenerate(fields) {
@@ -1878,7 +2069,7 @@ async function proceedGenerate(fields) {
     return;
   }
   if (!state.sheet) {
-    showGenerateError("පළමුව ChatGPT එකෙන් පුණ්‍යානුමෝදනා පත සාදාගන්න, නැතහොත් screenshot එක paste කරන්න.");
+    showGenerateError("පළමුව \"AI එකෙන් පත සාදන්න\" ඔබා පුණ්‍යානුමෝදනා පතක් සාදාගන්න, නැතහොත් රූපයක් paste / upload කරන්න.");
     $("designBtn").focus({ preventScroll: false });
     $("templateStage").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
