@@ -57,6 +57,7 @@ import {
   isKnownModel,
   saveChatRequest
 } from "./imagegen.js";
+import { puterSignIn, puterUser, warmPuter } from "./puter.js";
 import { detectPlaceholder } from "./detect.js";
 import {
   bindTitleInteractions,
@@ -193,6 +194,10 @@ async function init() {
   // never leave the user looking at a blank poster while activation is checked.
   showMain();
   const editor = startEditor();
+  // Puter.js in the background (idle), and who is signed in - without ever
+  // opening a window on its own.
+  warmPuter();
+  refreshPuterAuth({ quiet: true });
   await ensureFont();
 
   if (!isSecureCryptoAvailable()) {
@@ -500,6 +505,7 @@ function setupStaticEvents() {
   });
   $("editRegionBtn").addEventListener("click", openRegionEditor);
   $("designBtn").addEventListener("click", designTemplate);
+  $("puterSignInBtn").addEventListener("click", onPuterSignIn);
   $("pasteTemplateBtn").addEventListener("click", pasteTemplate);
   $("copyPromptBtn").addEventListener("click", copyPrompt);
   const modelSelect = $("imageModel");
@@ -1132,12 +1138,16 @@ async function designTemplate() {
       setDesignStatus("OpenAI පත සාදන ලදී. title එක ඇදගෙන, කොනෙන් හෝ slider එකෙන් ලොකු/කුඩා කරන්න.", "done");
       showToast("OpenAI පත සාදන ලදී.");
     }
+    refreshPuterAuth({ quiet: true });
     return state.sheet;
   } catch (error) {
     // Keep exactly what was sent, so the prompt can still be reused elsewhere.
     saveChatRequest(request);
     setDesignStatus(designErrorText(error), "error");
     showToast("පත සෑදීමට නොහැක. විස්තර බලන්න.");
+    if (error && (error.code === "auth" || error.code === "popup")) {
+      refreshPuterAuth({ quiet: true });
+    }
     return null;
   } finally {
     window.clearInterval(ticker);
@@ -1179,6 +1189,67 @@ function showReferenceError() {
 function readImageModel() {
   const saved = readSetting("imageModel", DEFAULT_IMAGE_MODEL);
   return isKnownModel(saved) ? saved : DEFAULT_IMAGE_MODEL;
+}
+
+/**
+ * Puter sign-in: the image model spends the user's own Puter credits, so the
+ * strip says who is signed in and offers the window once. Everything else in
+ * the app keeps working without an account.
+ */
+let puterAuthChecked = false;
+
+async function refreshPuterAuth({ quiet = false } = {}) {
+  const card = $("puterAuth");
+  const title = $("puterAuthTitle");
+  const note = $("puterAuthNote");
+  const button = $("puterSignInBtn");
+  if (!card || !title) return null;
+  if (!quiet) {
+    card.dataset.state = "checking";
+    title.textContent = "Puter ගිණුම පරීක්ෂා කරමින්...";
+    if (button) button.hidden = true;
+  }
+  let user = null;
+  try {
+    user = await puterUser();
+  } catch (error) {
+    user = null;
+  }
+  puterAuthChecked = true;
+  if (user) {
+    card.dataset.state = "signed-in";
+    title.textContent = "Puter: " + (user.username || user.email || "signed in") + " · සූදානම්";
+    if (note) note.textContent = "OpenAI GPT Image ඔබගේ Puter credits වලින් ක්‍රියා කරයි.";
+    if (button) button.hidden = true;
+  } else {
+    card.dataset.state = "signed-out";
+    title.textContent = "Puter sign-in එකක් අවශ්‍යයි";
+    if (note) note.textContent = "පළමු පත සාදන්නට ඔබගේම නොමිලේ Puter ගිණුමකින් sign in වන්න. එය Puter.com හි ම විවෘත වේ; app එකට API key එකක් හෝ ගිණුමක් නැත.";
+    if (button) button.hidden = false;
+  }
+  return user;
+}
+
+async function onPuterSignIn() {
+  const card = $("puterAuth");
+  const title = $("puterAuthTitle");
+  const button = $("puterSignInBtn");
+  if (!card) return;
+  card.dataset.state = "checking";
+  if (title) title.textContent = "Puter sign-in window එක විවෘත වෙමින්...";
+  if (button) button.disabled = true;
+  try {
+    // Must be called straight from this click: the browser allows the popup.
+    await puterSignIn();
+    showToast("Puter sign in සාර්ථකයි.");
+  } catch (error) {
+    card.dataset.state = "error";
+    if (title) title.textContent = error && error.message ? error.message : "Puter sign in අසාර්ථක විය.";
+    showToast("Puter sign in අසාර්ථක විය.");
+  } finally {
+    if (button) button.disabled = false;
+    await refreshPuterAuth({ quiet: true });
+  }
 }
 
 function designErrorText(error) {

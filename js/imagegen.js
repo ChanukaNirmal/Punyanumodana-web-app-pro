@@ -14,7 +14,7 @@
  * the artwork reserves; nothing is painted by the browser.
  */
 
-import { loadPuter, PuterError } from "./puter.js";
+import { loadPuter, puterSignIn, puterUser, PuterError } from "./puter.js";
 
 /**
  * OpenAI's GPT Image models, as exposed by Puter.
@@ -232,6 +232,8 @@ function generationError(error) {
     message = "OpenAI image service එක තාවකාලිකව නොමැත. මොහොතකින් නැවත උත්සාහ කරන්න.";
   } else if (blob.includes("rate") || blob.includes("quota") || blob.includes("429")) {
     message = "ඉල්ලීම් ගණන ඉක්මවා ඇත. ටික වේලාවකින් නැවත උත්සාහ කරන්න.";
+  } else if (blob.includes("401") || blob.includes("unauthor") || blob.includes("sign in") || blob.includes("sign-in")) {
+    message = "Puter sign-in එකක් අවශ්‍යයි. \"Puter එකට sign in\" ඔබා නැවත උත්සාහ කරන්න.";
   } else if (blob.includes("input") || blob.includes("image") || blob.includes("file")) {
     message = "ඡායාරූප දෙක GPT Image ට යැවිය නොහැකි විය. ඒවා නැවත එක් කර උත්සාහ කරන්න.";
   } else {
@@ -260,6 +262,14 @@ export async function generateArtwork({ prompt, inputImages = [], model = DEFAUL
   const puter = await loadPuter();
   if (!puter.ai || typeof puter.ai.txt2img !== "function") {
     throw new PuterError("sdk", "Puter.js SDK එකේ txt2img නොමැත. Page එක reload කර නැවත උත්සාහ කරන්න.");
+  }
+
+  // GPT Image runs on Puter's credits, so the first sheet needs a Puter account.
+  // The sign-in window is Puter's own, and it is opened from this click.
+  if (!await puterUser()) {
+    if (onStart) onStart("Puter sign-in window එකේ sign in වෙන්න...");
+    await puterSignIn();
+    if (onStart) onStart("Sign in සාර්ථකයි. ඡායාරූප දෙක OpenAI ට යවමින්...");
   }
 
   let lastError = null;
