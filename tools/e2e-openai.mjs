@@ -20,6 +20,9 @@ const out = join(root, "tools", "out", "pnm");
 mkdirSync(out, { recursive: true });
 const sheetPath = resolve(process.argv[2] || join(root, "tools", "out", "sheet.png"));
 const mockSource = readFileSync(join(root, "tools", "mock-puter.mjs"), "utf8");
+// The file starts with a comment; the mock itself begins at the IIFE.
+const mockState = mockSource.indexOf("(() => {");
+if (mockState < 0) throw new Error("mock-puter.mjs has no IIFE body");
 
 const server = spawn(process.execPath, [join(root, "tools", "serve.mjs"), root, "8765"], { stdio: "ignore" });
 await sleep(500);
@@ -34,6 +37,22 @@ function check(name, ok, detail) {
 
 const page = await browser.newPage("http://127.0.0.1:8765/");
 const testStart = Date.now();
+// Intercept the SDK request before the app's idle warm-up can fetch the real
+// js.puter.com bundle: the app then loads tools/mock-puter.mjs through its own
+// <script> tag, so the whole flow below stays deterministic and offline.
+await page.send("Fetch.enable", {
+  patterns: [{ urlPattern: "https://js.puter.com/*", requestStage: "Request" }]
+});
+page.on(async (message) => {
+  if (message.method !== "Fetch.requestPaused") return;
+  const { requestId, request } = message.params;
+  await page.send("Fetch.fulfillRequest", {
+    requestId,
+    responseCode: 200,
+    responseHeaders: [{ name: "content-type", value: "text/javascript; charset=utf-8" }],
+    body: Buffer.from(mockSource.slice(mockState), "utf8").toString("base64")
+  }).catch((error) => console.error("fulfil failed", error.message, request.url));
+});
 page.on((message) => {
   if (message.method === "Runtime.consoleAPICalled") {
     log.push("[" + message.params.type + "] " + message.params.args.map((a) => a.value ?? a.description ?? a.type).join(" ").slice(0, 300));
@@ -116,27 +135,11 @@ try {
   check("two reference slots filled", await page.evaluate("document.querySelectorAll('.ref-slot.is-filled').length === 2"));
   check("counter reads 2 / 2", (await page.evaluate("document.getElementById('photoCount').textContent")).startsWith("2 / 2"));
 
-  // The SDK is warmed on idle but allowed time to fail first (it is never
-  // intercepted before it has loaded), so the mock injected below is the first
-  // SDK the app actually uses.
-  await page.waitFor("Boolean(window.puter) || document.getElementById('designStatus').textContent.trim() !== '' || true", 500).catch(() => null);
-  await sleep(3000);
-  check("SDK did not load before its <script> (a failed load stays retryable)",
-    await page.evaluate("typeof window.puter === 'undefined' || Boolean(window.puter.env)"));
-
-  await page.send("Fetch.enable", {
-    patterns: [{ urlPattern: "https://js.puter.com/*", requestStage: "Request" }]
-  });
-  const off = page.on(async (message) => {
-    if (message.method !== "Fetch.requestPaused") return;
-    const { requestId, request } = message.params;
-    await page.send("Fetch.fulfillRequest", {
-      requestId,
-      responseCode: 200,
-      responseHeaders: [{ name: "content-type", value: "text/javascript; charset=utf-8" }],
-      body: Buffer.from(mockSource.slice(mockState), "utf8").toString("base64")
-    }).catch((error) => console.error("fulfil failed", error.message, request.url));
-  });
+  // The SDK was intercepted above, so the app's own idle warm-up already
+  // installed the mock; it must be the same global the generate click uses.
+  await sleep(1500);
+  check("SDK mock installed through the app's own loader",
+    await page.evaluate("Boolean(window.puter) && Boolean(window.__puterState)"));
 
   await page.evaluate("document.getElementById('designBtn').scrollIntoView({ block: 'center' })");
   await sleep(300);
