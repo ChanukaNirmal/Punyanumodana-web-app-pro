@@ -94,12 +94,13 @@ iPhone Home Screen web apps, Safari ගේ storage එකෙන් **වෙන�
 
 ## OpenAI පත සහ placeholder එක
 
-> **v2 (යාවත්කාලීන):** පත සාදන ක්‍රම දෙකක් ඇත.
+> **v3 – ChatGPT app හරහා පත සාදන ක්‍රමය.** Puter API සහ Golden template විකල්ප ඉවත් කර ඇත.
 >
-> 1. **AI එකෙන් පත සාදන්න** – Puter.js හරහා OpenAI GPT Image. `assets/golden-style-ref.jpg` (රන්වන් නිදර්ශන පත) *Image 1* ලෙසත්, ඔබේ ඡායාරූප *Image 2/3* ලෙසත් යැවේ; prompt එක (`js/imagegen.js`) එම නිදර්ශනයේ සැලැස්ම කොටස් වශයෙන් විස්තර කරයි. Default quality **medium** (Puter නොමිලේ allowance එකට ගැලපෙන); අසාර්ථක වුවහොත් `low` ලෙසත්, ඉන්පසු වෙනත් model එකකිනුත් උත්සාහ කරයි. Puter sign-in window එක tap එකෙන් වහාම විවෘත වේ (Safari/Chrome popup block වළක්වන්න).
-> 2. **නොමිලේ Golden template** – `js/golden.js`: `assets/golden-merit-base.jpg` ට ඔබේ ඡායාරූප 1ක්/2ක් ලස්සනට එක් කරයි. AI, API හෝ internet අවශ්‍ය නැත. AI අසාර්ථක වූ විට ස්වයංක්‍රීයව මෙයට මාරු වේ.
->
-> `OpenAI` image models නොමිලේ ලැබෙන්නේ Puter හි user-pays allowance හරහා පමණි (Pollinations වැනි වෙනත් සේවාවල OpenAI image models paid-only).
+> 1. **ChatGPT app එකට යවන්න** – app එක prompt එක (`js/imagegen.js`) copy කර, Web Share API හරහා reference පත (`assets/golden-style-ref.jpg`) සහ ඔබේ ඡායාරූප prompt එක සමඟ share sheet එකට යවයි. එහි **ChatGPT** තෝරන්න. (Web page එකකට වෙනත් app එකක් නිහඬව පාලනය කළ නොහැකි බැවින් share sheet එකේ එක tap එකක් අවශ්‍යයි.)
+> 2. ChatGPT පත සාදා ඉවර වූ පසු:
+>    - **Android (install කළ PWA):** image එක **Share → පුණ්‍යානුමෝදනා** – manifest `share_target` (`sw.js`) මගින් පත ස්වයංක්‍රීයව ඇතුළත් වේ.
+>    - **iPhone / අනෙක්:** image එක **Copy** කර app එකට ආපසු එන්න (clipboard එක ස්වයංක්‍රීයව කියවයි; අවසර ඉල්ලුවොත් "Clipboard එකෙන් ගන්න") හෝ **Save** කර "Gallery එකෙන් තෝරන්න".
+> 3. පත ඇතුළත් වූ පසු title (1–3) එක තෝරා පතට ඇදගෙන ගොස් ලොකු/කුඩා කරන්න; ඉන්පසු සුපුරුදු පියවර.
 
 පත සාදන්නේ app එක තුළින්මය: **Puter.js** හරහා **OpenAI ගේ image model** එකට reference ඡායාරූපය (හෝ ඡායාරූප දෙක) සහ `js/imagegen.js` තුළ ඇති prompt එක යවා, සාදාගත් 3:4 පත ස්වයංක්‍රීයව පෙරදසුනට එකතු වේ. App එකේ API key එකක් තබා නැත; login flow එක Puter.js ම සකසයි.
 

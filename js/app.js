@@ -49,19 +49,8 @@ import {
   timestampName
 } from "./render.js";
 import { TITLE_VARIANTS, loadTitleImage, paintAiTopic } from "./poster.js";
-import {
-  DEFAULT_IMAGE_MODEL,
-  DEFAULT_IMAGE_QUALITY,
-  IMAGE_MODELS,
-  IMAGE_QUALITIES,
-  buildPrompt,
-  generateArtwork,
-  isKnownModel,
-  isKnownQuality,
-  saveChatRequest
-} from "./imagegen.js";
-import { GOLDEN_TITLE_BOX, composeGoldenSheet, refineGoldenRegion } from "./golden.js";
-import { puterReady, puterSignIn, puterUser, warmPuter } from "./puter.js";
+import { buildAttachments, buildPrompt, preloadStyleReference } from "./imagegen.js";
+import { GOLDEN_TITLE_BOX, refineGoldenRegion } from "./golden.js";
 import { detectPlaceholder } from "./detect.js";
 import {
   bindTitleInteractions,
@@ -129,10 +118,8 @@ const state = {
   titleBox: null,
   /** Per title artwork: the box the user last placed (Reset brings it back). */
   titleDefaults: {},
-  imageModel: readImageModel(),
-  imageQuality: readImageQuality(),
-  /** Known Puter sign-in state (null = not checked yet). */
-  puterSignedIn: null,
+  /** True after the brief was handed to ChatGPT, until a poster comes back. */
+  awaitingPoster: false,
   designing: false,
   designAbort: null,
   requestKey: "",
@@ -203,10 +190,10 @@ async function init() {
   // never leave the user looking at a blank poster while activation is checked.
   showMain();
   const editor = startEditor();
-  // Puter.js in the background (idle), and who is signed in - without ever
-  // opening a window on its own.
-  warmPuter();
-  refreshPuterAuth({ quiet: true });
+  // Keep the design reference ready so the share sheet opens straight from a tap,
+  // and pick up a poster that ChatGPT shared back to this app (Android).
+  preloadStyleReference().catch(() => null);
+  importSharedPoster();
   await ensureFont();
 
   if (!isSecureCryptoAvailable()) {
@@ -513,34 +500,11 @@ function setupStaticEvents() {
     input.addEventListener("change", onStylePicked);
   });
   $("editRegionBtn").addEventListener("click", openRegionEditor);
-  $("designBtn").addEventListener("click", designTemplate);
-  $("localDesignBtn").addEventListener("click", designLocal);
-  $("puterSignInBtn").addEventListener("click", onPuterSignIn);
+  $("chatgptBtn").addEventListener("click", sendToChatGpt);
   $("pasteTemplateBtn").addEventListener("click", pasteTemplate);
   $("copyPromptBtn").addEventListener("click", copyPrompt);
-  const modelSelect = $("imageModel");
-  if (modelSelect) {
-    modelSelect.innerHTML = IMAGE_MODELS
-      .map((item) => '<option value="' + item.id + '">' + item.label + "</option>")
-      .join("");
-    if (!isKnownModel(state.imageModel)) state.imageModel = DEFAULT_IMAGE_MODEL;
-    modelSelect.value = state.imageModel;
-    modelSelect.addEventListener("change", () => {
-      state.imageModel = isKnownModel(modelSelect.value) ? modelSelect.value : DEFAULT_IMAGE_MODEL;
-      writeSetting("imageModel", state.imageModel);
-    });
-  }
-  const qualitySelect = $("imageQuality");
-  if (qualitySelect) {
-    qualitySelect.innerHTML = IMAGE_QUALITIES
-      .map((item) => '<option value="' + item.id + '">' + item.label + "</option>")
-      .join("");
-    qualitySelect.value = state.imageQuality;
-    qualitySelect.addEventListener("change", () => {
-      state.imageQuality = isKnownQuality(qualitySelect.value) ? qualitySelect.value : DEFAULT_IMAGE_QUALITY;
-      writeSetting("imageQuality", state.imageQuality);
-    });
-  }
+  document.addEventListener("visibilitychange", onReturnedToApp);
+  window.addEventListener("focus", onReturnedToApp);
   $("eventDate").addEventListener("change", () => {
     refreshPromptPreview();
     if (state.sheet) schedulePreviewRender();
@@ -1095,15 +1059,9 @@ async function copyPrompt() {
 }
 
 /* ------------------------------------------------------------------ */
-/* OpenAI template (the whole sheet is made by GPT Image via Puter.js) */
+/* ChatGPT hand-off: send the brief out, take the poster back          */
 /* ------------------------------------------------------------------ */
 
-/**
- * Send the brief and the attached reference photo(s) to OpenAI GPT Image
- * through Puter.js, then take the sheet it paints straight into the preview.
- * If generation fails the exact prompt is kept locally, so a sheet can still
- * be finished elsewhere and pasted/uploaded.
- */
 /** Check the form; marks the first problem and returns false when something is missing. */
 function validateDesignInputs() {
   const topic = currentTopic();
@@ -1127,145 +1085,180 @@ function validateDesignInputs() {
     valid = false;
   }
   if (!valid) {
-    const target = missingReferences().length ? $("refsCard") : !topic ? $("eventTopic") : !name ? $("donorName") : $("donation");
+    const noPhoto = missingReferences().length > 0;
+    const target = noPhoto ? $("refsCard") : !topic ? $("eventTopic") : !name ? $("donorName") : $("donation");
     target.scrollIntoView({ behavior: "smooth", block: "center" });
-    const focusTarget = missingReferences().length ? null : !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
+    const focusTarget = noPhoto ? null : !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
     if (focusTarget) focusTarget.focus({ preventScroll: true });
   }
   return valid;
 }
 
 /**
- * The free, instant route: the built-in Golden Merit sheet with the user's
- * photograph(s) placed in its photo area. Always works, with or without
- * internet, and looks like the reference design.
+ * Hand the brief and the reference images to the ChatGPT app.
+ *
+ * The prompt is copied first (the safety net if the app does not fill it in),
+ * then the phone's share sheet opens with the images and the prompt; the user
+ * taps ChatGPT. Everything before `navigator.share` is synchronous, because
+ * browsers only open the share sheet straight after a tap.
  */
-async function designLocal({ fromFallback = false } = {}) {
-  if (state.designing) return null;
-  if (!fromFallback && !validateDesignInputs()) return null;
-  setDesignBusy(true);
-  state.designing = true;
+async function sendToChatGpt() {
+  if (!validateDesignInputs()) return;
+  const prompt = currentPrompt();
+  const photos = referenceFiles();
+
+  // Not awaited: the share sheet must open within the same tap.
+  copyPromptQuietly(prompt);
+  setAwaitingPoster(true);
+
+  let styleFile = null;
   try {
-    setDesignStatus("Golden template එකට ඔබේ ඡායාරූප එක් කරමින්...", "info");
-    const photos = REF_SLOTS
-      .map((slot) => state.refs[slot] && state.refs[slot].image)
-      .filter(Boolean);
-    const canvas = await composeGoldenSheet(photos);
-    const sheet = await applyGeneratedTemplate(canvas.toDataURL("image/jpeg", 0.93), { golden: true });
-    if (sheet) {
-      setDesignStatus(
-        fromFallback
-          ? "AI සේවාව නොලැබුණු නිසා, නොමිලේ Golden template එකෙන් පත සාදන ලදී. title එක ඇදගෙන ගැලපෙන ලෙස තබන්න."
-          : "Golden template පත සාදන ලදී. title එක ඇදගෙන ගැලපෙන ලෙස තබන්න.",
-        "done"
-      );
-      showToast("පත සාදන ලදී.");
-    }
-    return sheet;
+    // Already loaded at start-up; this only waits if the network was slow.
+    styleFile = await Promise.race([preloadStyleReference(), new Promise((resolve) => window.setTimeout(() => resolve(null), 800))]);
   } catch (error) {
-    setDesignStatus(designErrorText(error), "error");
-    showToast("පත සෑදීමට නොහැක.");
-    return null;
-  } finally {
-    state.designing = false;
-    setDesignBusy(false);
+    styleFile = null;
+  }
+  const files = buildAttachments(styleFile, photos);
+  const shareData = { files, text: prompt, title: "පුණ්‍යානුමෝදනා පත" };
+
+  if (navigator.canShare && navigator.share) {
+    let supported = false;
+    try {
+      supported = navigator.canShare({ files });
+    } catch (error) {
+      supported = false;
+    }
+    if (supported) {
+      try {
+        await navigator.share(shareData);
+        setDesignStatus("Share sheet එකෙන් ChatGPT තෝරන්න. Prompt එක copy කර ඇත; ChatGPT හි හිස් නම් paste කර යවන්න.", "info");
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") {
+          setDesignStatus("Share එක අවලංගු කළා. නැවත \"ChatGPT එකට යවන්න\" ඔබන්න.", "info");
+          return;
+        }
+        // Any other failure: use the manual hand-off below.
+      }
+    }
+  }
+  openChatGptManual(prompt, files);
+}
+
+async function copyPromptQuietly(prompt) {
+  try {
+    await navigator.clipboard.writeText(prompt);
+    return true;
+  } catch (error) {
+    return false;
   }
 }
 
-async function designTemplate() {
-  if (state.designing) return null;
-  if (!validateDesignInputs()) return null;
+/** Browsers without file sharing (most desktops): prompt + downloadable images + a link to ChatGPT. */
+function openChatGptManual(prompt, files) {
+  const links = files
+    .map((file) => {
+      const url = URL.createObjectURL(file);
+      return "<a class=\"btn btn-quiet btn-small\" download=\"" + file.name + "\" href=\"" + url + "\">" + file.name + "</a>";
+    })
+    .join("");
+  const html = [
+    "<p class=\"eyebrow\">ChatGPT</p>",
+    "<h2>ChatGPT එකට යවන්න</h2>",
+    "<p class=\"modal-lede\">මෙම උපාංගයේ ඡායාරූප සහිතව share කළ නොහැක. 1) පහත ඡායාරූප බාගන්න. 2) ChatGPT විවෘත කර ඒවා අමුණන්න. 3) Prompt එක paste කර යවන්න.</p>",
+    "<div class=\"button-row\">" + links + "</div>",
+    "<textarea id=\"manualPrompt\" class=\"manual-prompt\" rows=\"6\" readonly></textarea>",
+    "<div class=\"modal-actions\">",
+    "<button class=\"btn btn-quiet\" id=\"manualCopyBtn\">Prompt copy</button>",
+    "<a class=\"btn btn-primary\" href=\"https://chatgpt.com/\" target=\"_blank\" rel=\"noopener\">ChatGPT විවෘත කරන්න</a>",
+    "</div>"
+  ].join("");
+  openModal(html, { wide: true });
+  const box = $("manualPrompt");
+  if (box) box.value = prompt;
+  const copy = $("manualCopyBtn");
+  if (copy) copy.addEventListener("click", () => copyText(prompt, "Prompt එක copy කරන ලදී."));
+  setDesignStatus("ChatGPT එකේ පත සාදා ඉවර වූ පසු, එහි රූපය මෙහි ගන්න.", "info");
+}
 
-  const prompt = currentPrompt();
-  const photoCount = filledReferenceCount();
-  const request = {
-    prompt,
-    eventDate: currentEventDate(),
-    images: photoCount,
-    model: state.imageModel,
-    browser: navigator.userAgent
-  };
-  saveChatRequest(request);
-  setDesignBusy(true);
-  state.designing = true;
-  const started = Date.now();
-  let signInFailure = null;
-  // Safari and Chrome only allow Puter's sign-in window straight after a tap, so
-  // it is opened before anything slow (network, image work) can use the tap up.
-  if (state.puterSignedIn !== true && puterReady()) {
-    setDesignStatus("Puter sign-in window එක විවෘත වෙමින්... (නොමිලේ ගිණුමක්)", "info");
-    try {
-      await puterSignIn();
-      state.puterSignedIn = true;
-    } catch (error) {
-      signInFailure = error;
-    }
-    if (signInFailure) {
-      setDesignStatus(designErrorText(signInFailure) + " AI නැතිව ඉදිරියට යාමට \"නොමිලේ Golden template\" බොත්තම භාවිත කරන්න.", "error");
-      refreshPuterAuth({ quiet: true });
-      state.designing = false;
-      setDesignBusy(false);
-      return null;
-    }
+function setAwaitingPoster(on) {
+  state.awaitingPoster = Boolean(on);
+  const panel = $("posterReturn");
+  if (panel) panel.classList.toggle("is-waiting", state.awaitingPoster);
+  const label = $("posterReturnState");
+  if (label) {
+    label.textContent = state.awaitingPoster
+      ? "ChatGPT හි පත සාදමින් ඇත... ඉවර වූ පසු මෙහි ආපසු එන්න."
+      : "ChatGPT පත මෙහි ඇතුළත් කරන්න.";
   }
-  let fallbackToLocal = false;
-  let phase = "Puter.js මගින් ඡායාරූප " + photoCount + " OpenAI ට යවමින්...";
-  const ticker = window.setInterval(() => {
-    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
-    setDesignStatus(phase + " (" + seconds + "s)", "info");
-  }, 1000);
+}
+
+let lastClipboardSignature = "";
+let clipboardImportBusy = false;
+
+/**
+ * Coming back from ChatGPT: if the poster was copied, take it from the
+ * clipboard without another tap. Where the browser asks for a tap (iPhone), the
+ * "Clipboard" button does the same.
+ */
+async function onReturnedToApp() {
+  if (document.visibilityState === "hidden") return;
+  if (!state.awaitingPoster || state.busy || clipboardImportBusy) return;
+  if (!navigator.clipboard || !navigator.clipboard.read) return;
+  clipboardImportBusy = true;
   try {
-    setDesignStatus(phase, "info");
-    const result = await generateArtwork({
-      prompt,
-      inputImages: referenceFiles(),
-      model: state.imageModel,
-      quality: state.imageQuality,
-      signedIn: state.puterSignedIn === true,
-      onStart: (message) => { phase = message; setDesignStatus(message, "info"); }
-    });
-    window.clearInterval(ticker);
-    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
-    setDesignStatus("GPT Image පත ලැබුණි (" + seconds + "s, " + (result.quality || state.imageQuality) + " quality). පෙරදසුනට එකතු කරමින්...", "info");
-    const sheet = await applyGeneratedTemplate(result.src, { golden: true });
-    if (sheet) {
-      setDesignStatus("OpenAI පත සාදන ලදී. title එක ඇදගෙන, කොනෙන් හෝ slider එකෙන් ලොකු/කුඩා කරන්න.", "done");
-      showToast("OpenAI පත සාදන ලදී.");
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const type = item.types.find((value) => value.startsWith("image/"));
+      if (!type) continue;
+      const blob = await item.getType(type);
+      const signature = type + ":" + blob.size;
+      if (signature === lastClipboardSignature) return;
+      lastClipboardSignature = signature;
+      await importPosterBlob(blob, "Clipboard එකේ තිබූ පත ලැබුණි.");
+      return;
     }
-    refreshPuterAuth({ quiet: true });
-    return state.sheet;
   } catch (error) {
-    // Keep exactly what was sent, so the prompt can still be reused elsewhere.
-    saveChatRequest(request);
-    setDesignStatus(designErrorText(error), "error");
-    showToast("පත සෑදීමට නොහැක. විස්තර බලන්න.");
-    if (error && (error.code === "auth" || error.code === "popup")) {
-      refreshPuterAuth({ quiet: true });
-    }
-    fallbackToLocal = !(error && (error.code === "auth" || error.code === "popup"));
+    // Needs a tap or permission here: the buttons below cover it.
   } finally {
-    window.clearInterval(ticker);
-    state.designing = false;
-    state.designAbort = null;
-    setDesignBusy(false);
+    clipboardImportBusy = false;
   }
-  // The AI route could not finish: still hand the user a finished poster
-  // from the built-in Golden template (free, instant, needs no service).
-  if (fallbackToLocal) {
-    const failure = $("designStatus").textContent;
-    const sheet = await designLocal({ fromFallback: true });
-    if (sheet && failure) {
-      $("designStatus").textContent += " (AI: " + failure.slice(0, 200) + ")";
-    }
-    return sheet;
+}
+
+/** A poster sent by the ChatGPT app's Share menu (Android, via the manifest share target). */
+async function importSharedPoster() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has("shared")) return;
+  params.delete("shared");
+  const clean = location.pathname + (params.toString() ? "?" + params.toString() : "") + location.hash;
+  history.replaceState(null, "", clean);
+  try {
+    const cache = await caches.open("pnm-shared");
+    const response = await cache.match("shared-poster");
+    if (!response) return;
+    const blob = await response.blob();
+    await cache.delete("shared-poster");
+    await importPosterBlob(blob, "ChatGPT පත ලැබුණි.");
+  } catch (error) {
+    showToast("Share කළ පත ගත නොහැකි විය. \"Gallery එකෙන්\" තෝරන්න.");
   }
-  return null;
+}
+
+async function importPosterBlob(blob, message) {
+  const source = await readAsDataUrl(blob);
+  const sheet = await applyGeneratedTemplate(source, { golden: true });
+  if (sheet) {
+    setAwaitingPoster(false);
+    setDesignStatus("පත ඇතුළත් විය. පහත title එකක් තෝරා, පතට ඇදගෙන ගොස් ලොකු/කුඩා කරන්න.", "done");
+    showToast(message || "පත ඇතුළත් විය.");
+    $("templateStage").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  return sheet;
 }
 
 /**
  * The attached references, in prompt order: donor first, Pinkama second. One
- * or both may be present. They are passed to Puter as real File objects, which
- * `puter.ai.txt2img()` accepts as `input_images`.
+ * or both may be present.
  */
 function referenceFiles() {
   const names = { donor: "ref-1-donor", primary: "ref-2-pinkama" };
@@ -1288,84 +1281,8 @@ function showReferenceError() {
   return true;
 }
 
-function readImageQuality() {
-  const saved = readSetting("imageQuality", DEFAULT_IMAGE_QUALITY);
-  return isKnownQuality(saved) ? saved : DEFAULT_IMAGE_QUALITY;
-}
-
-function readImageModel() {
-  const saved = readSetting("imageModel", DEFAULT_IMAGE_MODEL);
-  return isKnownModel(saved) ? saved : DEFAULT_IMAGE_MODEL;
-}
-
-/**
- * Puter sign-in: the image model spends the user's own Puter credits, so the
- * strip says who is signed in and offers the window once. Everything else in
- * the app keeps working without an account.
- */
-let puterAuthChecked = false;
-
-async function refreshPuterAuth({ quiet = false } = {}) {
-  const card = $("puterAuth");
-  const title = $("puterAuthTitle");
-  const note = $("puterAuthNote");
-  const button = $("puterSignInBtn");
-  if (!card || !title) return null;
-  if (!quiet) {
-    card.dataset.state = "checking";
-    title.textContent = "Puter ගිණුම පරීක්ෂා කරමින්...";
-    if (button) button.hidden = true;
-  }
-  let user = null;
-  try {
-    user = await puterUser();
-  } catch (error) {
-    user = null;
-  }
-  puterAuthChecked = true;
-  if (user) {
-    state.puterSignedIn = true;
-    card.dataset.state = "signed-in";
-    title.textContent = "Puter: " + (user.username || user.email || "signed in") + " · සූදානම්";
-    if (note) note.textContent = "OpenAI GPT Image ඔබගේ Puter credits වලින් ක්‍රියා කරයි.";
-    if (button) button.hidden = true;
-  } else {
-    state.puterSignedIn = false;
-    card.dataset.state = "signed-out";
-    title.textContent = "Puter sign-in එකක් අවශ්‍යයි";
-    if (note) note.textContent = "පළමු පත සාදන්නට ඔබගේම නොමිලේ Puter ගිණුමකින් sign in වන්න. එය Puter.com හි ම විවෘත වේ; app එකට API key එකක් හෝ ගිණුමක් නැත.";
-    if (button) button.hidden = false;
-  }
-  return user;
-}
-
-async function onPuterSignIn() {
-  const card = $("puterAuth");
-  const title = $("puterAuthTitle");
-  const button = $("puterSignInBtn");
-  if (!card) return;
-  card.dataset.state = "checking";
-  if (title) title.textContent = "Puter sign-in window එක විවෘත වෙමින්...";
-  if (button) button.disabled = true;
-  try {
-    // Must be called straight from this click: the browser allows the popup.
-    await puterSignIn();
-    showToast("Puter sign in සාර්ථකයි.");
-  } catch (error) {
-    card.dataset.state = "error";
-    if (title) title.textContent = error && error.message ? error.message : "Puter sign in අසාර්ථක විය.";
-    showToast("Puter sign in අසාර්ථක විය.");
-  } finally {
-    if (button) button.disabled = false;
-    await refreshPuterAuth({ quiet: true });
-  }
-}
-
 function designErrorText(error) {
-  if (!error) return "පත සෑදීමේ දෝෂයක්.";
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return "අන්තර්ජාලය නොමැත. OpenAI පතක් සෑදීමට internet අවශ්‍යයි.";
-  }
+  if (!error) return "පත ඇතුළත් කිරීමේ දෝෂයක්.";
   return error.message || String(error);
 }
 
@@ -1375,24 +1292,10 @@ function setDesignStatus(message, kind) {
   status.className = "design-status" + (kind ? " is-" + kind : "");
 }
 
-function setDesignBusy(on) {
-  $("designBtn").disabled = Boolean(on);
-  $("designBtn").classList.toggle("is-working", Boolean(on));
-  $("designBtnText").textContent = on ? "OpenAI පත සාදමින්..." : "AI එකෙන් පත සාදන්න";
-  const local = $("localDesignBtn");
-  if (local) local.disabled = Boolean(on);
-  for (const id of ["imageModel", "imageQuality"]) {
-    const field = $(id);
-    if (field) field.disabled = Boolean(on);
-  }
-  setStageBusy(on);
-}
-
 /**
- * Decode a generated image. Puter returns an <img> that may still be loading,
- * or a URL / data URI. Hosted URLs often have no CORS headers, which makes a
- * plain `crossOrigin` image fail (and a non-CORS one taint the canvas), so the
- * bytes are fetched first; the pixels are then frozen into an offscreen canvas
+ * Decode an imported poster (data URI, blob URL or <img>). Hosted URLs may have
+ * no CORS headers, which makes a plain `crossOrigin` image fail (and a non-CORS
+ * one taint the canvas), so the bytes are fetched first; the pixels are then frozen into an offscreen canvas
  * so a later URL expiry cannot lose them.
  */
 function decodeImage(url, crossOrigin) {
@@ -1448,7 +1351,7 @@ async function loadImageElement(source) {
   try {
     frozenUrl = copy.toDataURL("image/jpeg", 0.96);
   } catch (taint) {
-    throw new Error("OpenAI රූපය ආරක්ෂිත ලෙස කියවිය නොහැකි විය. නැවත උත්සාහ කරන්න, හෝ \"නොමිලේ Golden template\" භාවිත කරන්න.");
+    throw new Error("රූපය ආරක්ෂිත ලෙස කියවිය නොහැකි විය. එය Gallery එකට save කර, \"Gallery එකෙන්\" තෝරන්න.");
   }
   return decodeImage(frozenUrl, "");
 }
@@ -1485,12 +1388,13 @@ function headingFits(region) {
   return panel >= 520;
 }
 
-async function applyGeneratedTemplate(source, { golden = false } = {}) {
+async function applyGeneratedTemplate(source, { golden = true } = {}) {
   setBusy(true, "පත මෙම app එකට ගනිමින්...");
   try {
     const sheet = await loadSheetFromSource(source, { golden });
     sheet.golden = golden;
     await commitSheet(sheet);
+    setAwaitingPoster(false);
     return sheet;
   } catch (error) {
     const message = error.message || "පත ගැනීමට නොහැක.";
@@ -2293,7 +2197,7 @@ async function proceedGenerate(fields) {
   }
   if (!state.sheet) {
     showGenerateError("පළමුව \"AI එකෙන් පත සාදන්න\" ඔබා පුණ්‍යානුමෝදනා පතක් සාදාගන්න, නැතහොත් රූපයක් paste / upload කරන්න.");
-    $("designBtn").focus({ preventScroll: false });
+    $("chatgptBtn").focus({ preventScroll: false });
     $("templateStage").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }

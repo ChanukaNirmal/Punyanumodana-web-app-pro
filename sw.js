@@ -1,5 +1,7 @@
 /* Offline shell for the Punyanumodana web app. No backend, no analytics. */
-const CACHE_NAME = "punyanumodana-web-v2.0.0";
+const CACHE_NAME = "punyanumodana-web-v3.0.0";
+/** Holds a poster shared into the app from ChatGPT until the page picks it up. */
+const SHARED_CACHE = "pnm-shared";
 const SHELL = [
   "./",
   "./index.html",
@@ -13,7 +15,6 @@ const SHELL = [
   "./js/poster.js",
   "./js/imagegen.js",
   "./js/golden.js",
-  "./js/puter.js",
   "./js/detect.js",
   "./js/overlay.js",
   "./js/ai.js",
@@ -23,7 +24,6 @@ const SHELL = [
   "./js/crop.js",
   "./js/install.js",
   "./assets/template.png",
-  "./assets/golden-merit-base.jpg",
   "./assets/golden-style-ref.jpg",
   "./assets/title1.png",
   "./assets/title2.png",
@@ -49,15 +49,35 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME && key !== SHARED_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET") return;
   const url = new URL(request.url);
+
+  // Web Share Target: ChatGPT's "Share" menu can send the generated poster here
+  // (Android). It is parked in a cache and the page imports it on load.
+  if (request.method === "POST" && url.origin === self.location.origin && url.pathname.endsWith("/share-target")) {
+    event.respondWith((async () => {
+      try {
+        const form = await request.formData();
+        const file = form.get("poster");
+        if (file && file.size) {
+          const cache = await caches.open(SHARED_CACHE);
+          await cache.put("shared-poster", new Response(file, { headers: { "content-type": file.type || "image/png" } }));
+        }
+      } catch (error) {
+        // The page will simply find nothing and ask for the gallery instead.
+      }
+      return Response.redirect(new URL("./?shared=1", self.registration.scope).href, 303);
+    })());
+    return;
+  }
+
+  if (request.method !== "GET") return;
   if (url.origin !== self.location.origin) {
     // Puter.js (https://js.puter.com/v2/) is intentionally left to the network:
     // caching the SDK would hide its updates from the page.

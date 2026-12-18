@@ -1867,3 +1867,56 @@ body.has-sheet .generate-bar { position: sticky; bottom: 0; }
 }
 
 .template-card > .puter-auth { margin: 0 0 14px; }
+
+/* ChatGPT hand-off */
+.chatgpt-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.chatgpt-steps li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid rgba(213, 160, 33, 0.4);
+  border-radius: 14px;
+  background: linear-gradient(100deg, rgba(255, 242, 207, 0.7), rgba(255, 252, 244, 0.9));
+}
+.chatgpt-steps b { color: var(--maroon-dark); font-size: 13.5px; }
+.chatgpt-steps p { margin: 2px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.chatgpt-step-no {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--maroon-dark);
+  background: linear-gradient(145deg, #fff3cc, var(--gold-light));
+  box-shadow: 0 0 0 1px rgba(213, 160, 33, 0.55);
+  font-family: Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+}
+.poster-return {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1.5px dashed rgba(100, 18, 31, 0.35);
+  border-radius: 16px;
+  background: rgba(255, 252, 244, 0.85);
+}
+.poster-return.is-waiting {
+  border-color: var(--gold);
+  background: linear-gradient(100deg, rgba(255, 242, 207, 0.9), rgba(255, 252, 244, 0.95));
+}
+.poster-return-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.poster-return-head p { margin: 0; color: var(--maroon); font-size: 13px; font-weight: 600; }
+.poster-return-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+.poster-return.is-waiting .poster-return-dot { background: var(--gold); animation: puter-pulse 1.4s ease-in-out infinite; }
+.poster-return-actions { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+.poster-return-actions .btn { min-height: 50px; }
+.manual-prompt { width: 100%; margin-top: 12px; font-size: 12px; }
+@media (max-width: 420px) { .poster-return-actions { grid-template-columns: 1fr; } }
