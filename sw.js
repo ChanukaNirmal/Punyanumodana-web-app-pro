@@ -1,5 +1,5 @@
 /* Offline shell for the Punyanumodana web app. No backend, no analytics. */
-const CACHE_NAME = "punyanumodana-web-v1.9.0";
+const CACHE_NAME = "punyanumodana-web-v2.0.0";
 const SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const SHELL = [
   "./js/render.js",
   "./js/poster.js",
   "./js/imagegen.js",
+  "./js/golden.js",
   "./js/puter.js",
   "./js/detect.js",
   "./js/overlay.js",
@@ -22,6 +23,8 @@ const SHELL = [
   "./js/crop.js",
   "./js/install.js",
   "./assets/template.png",
+  "./assets/golden-merit-base.jpg",
+  "./assets/golden-style-ref.jpg",
   "./assets/title1.png",
   "./assets/title2.png",
   "./assets/title3.png",

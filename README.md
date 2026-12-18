@@ -94,6 +94,13 @@ iPhone Home Screen web apps, Safari ගේ storage එකෙන් **වෙන�
 
 ## OpenAI පත සහ placeholder එක
 
+> **v2 (යාවත්කාලීන):** පත සාදන ක්‍රම දෙකක් ඇත.
+>
+> 1. **AI එකෙන් පත සාදන්න** – Puter.js හරහා OpenAI GPT Image. `assets/golden-style-ref.jpg` (රන්වන් නිදර්ශන පත) *Image 1* ලෙසත්, ඔබේ ඡායාරූප *Image 2/3* ලෙසත් යැවේ; prompt එක (`js/imagegen.js`) එම නිදර්ශනයේ සැලැස්ම කොටස් වශයෙන් විස්තර කරයි. Default quality **medium** (Puter නොමිලේ allowance එකට ගැලපෙන); අසාර්ථක වුවහොත් `low` ලෙසත්, ඉන්පසු වෙනත් model එකකිනුත් උත්සාහ කරයි. Puter sign-in window එක tap එකෙන් වහාම විවෘත වේ (Safari/Chrome popup block වළක්වන්න).
+> 2. **නොමිලේ Golden template** – `js/golden.js`: `assets/golden-merit-base.jpg` ට ඔබේ ඡායාරූප 1ක්/2ක් ලස්සනට එක් කරයි. AI, API හෝ internet අවශ්‍ය නැත. AI අසාර්ථක වූ විට ස්වයංක්‍රීයව මෙයට මාරු වේ.
+>
+> `OpenAI` image models නොමිලේ ලැබෙන්නේ Puter හි user-pays allowance හරහා පමණි (Pollinations වැනි වෙනත් සේවාවල OpenAI image models paid-only).
+
 පත සාදන්නේ app එක තුළින්මය: **Puter.js** හරහා **OpenAI ගේ image model** එකට reference ඡායාරූපය (හෝ ඡායාරූප දෙක) සහ `js/imagegen.js` තුළ ඇති prompt එක යවා, සාදාගත් 3:4 පත ස්වයංක්‍රීයව පෙරදසුනට එකතු වේ. App එකේ API key එකක් තබා නැත; login flow එක Puter.js ම සකසයි.
 
 1. **ඡායාරූප (අවම වශයෙන් එකක් අවශ්‍යයි; දෙකම දිය හැක):**

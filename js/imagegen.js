@@ -2,259 +2,121 @@
  * The design brief sent to the OpenAI GPT Image model through Puter.js, and
  * the call that runs it.
  *
- * At least one reference image is required; a second one is optional:
+ * Images sent to the model, in this order:
  *
- *   Ref 1 - the donor's photograph.
- *   Ref 2 - the photograph of the meritorious activity (Pinkama) or the
- *           construction project.
+ *   Image 1 - the STYLE reference: the "Golden Merit" poster (assets/golden-style-ref.jpg).
+ *             The model recreates its layout, lighting and ornaments.
+ *   Image 2 - the donor's photograph (Ref 1)            (optional if Ref 2 is given)
+ *   Image 3 - the photograph of the meritorious activity (Ref 2)   (optional)
  *
- * The filled references are handed to `puter.ai.txt2img()` as `input_images`
- * and the prompt is chosen to match their count (one or two), so GPT Image
- * keeps the real people and the real temple/construction work instead of
- * inventing them. The app only types the blessing paragraph into the empty
- * placeholder the artwork reserves; nothing is painted by the browser.
+ * At least one of the two user photographs is required. The app only types the
+ * blessing paragraph into the empty ivory panel the artwork reserves; nothing
+ * of the artwork is painted by the browser.
+ *
+ * Why this is free: Puter.js runs the OpenAI model on the *user's own* Puter
+ * allowance ("user-pays"), so the app owner needs no key and gets no bill. A
+ * sheet is therefore generated at "medium" quality by default (cheap enough to
+ * fit the free monthly allowance); the old "xhigh/max" tiers used many times
+ * more credits and were the usual reason a free account ran dry.
  */
 
 import { loadPuter, puterSignIn, puterUser, PuterError } from "./puter.js";
+import { GOLDEN_STYLE_REF_URL } from "./golden.js";
 
-/**
- * OpenAI's GPT Image models, as exposed by Puter.
- *   flare    - recommended when response time matters most (default)
- *   sunburst - recommended when the image needs more detail, layout precision
- *              or edit accuracy.
- * A provider-prefixed id keeps the request on OpenAI's own route.
- */
+/** OpenAI's GPT Image models, as exposed by Puter (provider-prefixed ids). */
 export const IMAGE_MODELS = Object.freeze([
   { id: "openai:gpt-image-2.6-flare", label: "GPT Image 2.6 · Flare (වේගවත්)" },
-  { id: "openai:gpt-image-2.6-sunburst", label: "GPT Image 2.6 · Sunburst (වැඩි විස්තර)" }
+  { id: "openai:gpt-image-2.6-sunburst", label: "GPT Image 2.6 · Sunburst (වැඩි විස්තර)" },
+  { id: "openai:gpt-image-2.5-flare", label: "GPT Image 2.5 · Flare" },
+  { id: "openai:gpt-image-2", label: "GPT Image 2" }
 ]);
 
 export const DEFAULT_IMAGE_MODEL = IMAGE_MODELS[0].id;
 
-/**
- * gpt-image-2.5/2.6 accept xhigh and max, which is what a printed A4 sheet
- * needs; a tier the provider does not know is retried one step lower.
- */
-const PRECISE_QUALITIES = ["xhigh", "max", "high"];
+/** Last-resort model when the chosen one is unavailable. */
+const FALLBACK_MODEL = "openai:gpt-image-2.5-flare";
+
+/** Quality tiers, cheapest first. "medium" is the default: sharp enough for A4, light on credits. */
+export const IMAGE_QUALITIES = Object.freeze([
+  { id: "low", label: "Low · ඉක්මන් / අඩුම credits" },
+  { id: "medium", label: "Medium · සමබර (නිර්දේශිත)" },
+  { id: "high", label: "High · වැඩි විස්තර" }
+]);
+
+export const DEFAULT_IMAGE_QUALITY = "medium";
 
 export function isKnownModel(id) {
   return IMAGE_MODELS.some((item) => item.id === id);
 }
 
+export function isKnownQuality(id) {
+  return IMAGE_QUALITIES.some((item) => item.id === id);
+}
+
 /**
- * The prompt the user supplied. The two-reference wording is kept verbatim
- * for the two-image case; the single-reference variant only adapts the lines
- * that talk about how many photographs are uploaded.
+ * The brief. It describes the reference poster region by region so the model
+ * reproduces the same design, and keeps every writing area empty.
  */
 function composeBasePrompt(referenceCount) {
   const two = referenceCount >= 2;
+  const photoLine = two
+    ? "Image 2 is the donor's photograph and Image 3 is the photograph of the meritorious activity (Pinkama / temple / construction)."
+    : "Image 2 is the user's photograph (the donor, or the meritorious activity, temple or construction work).";
+  const photoUse = two
+    ? "Place BOTH real photographs side by side in the photo area, slightly overlapping, each large and clearly recognizable."
+    : "Place the real photograph large in the photo area.";
   return [
-  two
-    ? "Create a premium, elegant, visually stunning Sri Lankan Buddhist Punyunumodana Appreciation Artwork using both uploaded reference images (exactly 2 images)."
-    : "Create a premium, elegant, visually stunning Sri Lankan Buddhist Punyunumodana Appreciation Artwork using the uploaded reference image (exactly 1 image).",
-  "",
-  "**MAIN OBJECTIVE**",
-  "",
-  "Design a beautiful Buddhist-themed appreciation artwork that expresses gratitude and appreciation to a donor who contributed to a religious event, temple construction, Buddhist activity, or other meritorious deed.",
-  "",
-  "The design must look like a professionally designed premium Buddhist appreciation certificate background, NOT an ordinary event poster.",
-  "",
-  "### 1. Reference Image Integration",
-  "",
-  ...(two ? [
-    "Carefully examine both uploaded reference images and identify:",
+    "Create a premium, devotional Sri Lankan Buddhist \"Punyanumodana\" (merit appreciation) poster in 3:4 portrait, in EXACTLY the same design as the reference poster.",
     "",
-    "- Reference Image 1: the donor's photograph.",
-    "- Reference Image 2: the photograph representing the relevant meritorious activity (Pinkama), temple, religious event, or construction project.",
+    "INPUT IMAGES",
+    "- Image 1 is the DESIGN REFERENCE. Recreate its layout, proportions, golden sunrise lighting, colour palette, frame style and ornaments as closely as possible. Do NOT copy the people, the monk or the baby from it; they are replaced by the user's photograph(s).",
+    "- " + photoLine,
     "",
-    "Use the actual photographs from the uploaded references. Do not replace the donor or the event photographs with AI-generated alternatives.",
+    "LAYOUT (top to bottom; keep these proportions)",
+    "1. TITLE BANNER (top 5%-15% of the height, centred, about 65% of the width): an ornate rounded banner with a thick glossy antique-gold double border and a small gold lotus finial above its centre. The inside is a plain, completely EMPTY deep maroon (#6b0a0a). No text, no pattern, no emblem inside.",
+    "2. PHOTO AREA (upper-left, from the left edge to about 57% of the width, from 16% to 48% of the height): " + photoUse + " Keep faces, clothes and real details exactly as in the photograph. Do not redraw or replace the people. Blend the photograph's edges softly into warm golden sunlight, with no hard frame, like the reference.",
+    "3. SACRED SCENE (upper-right): a large, serene golden seated Buddha statue in the top-right corner (head close to the top edge), below it a sunlit Sri Maha Bodhi tree with glowing heart-shaped leaves, a white stupa in the soft background, a red-tiled temple building with Buddhist flags, and a brick-and-grey-stone bodhi enclosure wall with carved panels. Warm golden-hour rays from the top; sky in pale gold and soft blue.",
+    "4. TOP-LEFT CORNER: hanging bodhi leaves in warm sunlight.",
+    "5. MAIN TEXT PANEL (lower part, from about 48% to 93% of the height, nearly full width): a very large ornate gold-framed parchment panel with curved, notched corners and a double gold border, with a small gold fleuron at the top centre and at the bottom centre of the frame. The panel is filled with clean, warm ivory-cream parchment (#fff1cc to #fbe5a8) that is COMPLETELY EMPTY: no text, no letters, no watermark, no lotus, no pattern, no decoration inside. It must cover at least 45% of the poster area and stay perfectly readable for dark text.",
+    "6. BOTTOM: white and pink lotus flowers with green lily pads in the lower-left and lower-right corners, soft golden misty trees and a white stupa far right, and a flowing red-and-gold satin ribbon wave along the bottom edge.",
     "",
-    "Integrate the donor's photograph and the Pinkama-related photograph beautifully into the composition.",
+    "STYLE",
+    "Luxurious, sacred and warm: antique gold, deep maroon, ivory and sunlit amber. Photographic realism for the scene and the user's photographs; glossy 3D gold for the frames. Balanced, uncluttered, print-quality, professionally art-directed.",
     "",
-    "Both photographs should be displayed prominently, with large and visually meaningful placements. Do not make them too small or hide important details.",
-    "",
-    "Use elegant photographic frames, subtle golden borders, soft lighting, and sophisticated composition.",
-    "",
-    "Preserve the original identity, facial features, and appearance of the donor."
-  ] : [
-    "Carefully examine the uploaded reference image and identify what it shows:",
-    "",
-    "- It may be the donor's photograph, or the photograph representing the relevant meritorious activity (Pinkama), temple, religious event, or construction project.",
-    "",
-    "Use the actual photograph from the uploaded reference. Do not replace the donor or the event photograph with an AI-generated alternative.",
-    "",
-    "Integrate the uploaded photograph beautifully into the composition.",
-    "",
-    "The photograph should be displayed prominently, with a large and visually meaningful placement. Do not make it too small or hide important details.",
-    "",
-    "Use an elegant photographic frame, subtle golden border, soft lighting, and sophisticated composition.",
-    "",
-    "Preserve the original identity, facial features, and appearance of any person shown in the photograph."
-  ]),
-  "",
-  "Do not add, copy, or invent any other photograph, portrait, or reference image.",
-  "",
-  "### 2. Main Heading – Reserved Empty Space",
-  "",
-  "At the upper section of the artwork, reserve a large, clean, visually prominent empty space specifically for adding the Sinhala heading:",
-  "",
-  "\"පුණ්‍යානුමෝදනා\"",
-  "",
-  "IMPORTANT:",
-  "",
-  "- Do NOT generate or write this heading.",
-  "- Leave sufficient empty space for adding this heading later.",
-  "- The reserved space must accommodate very large, beautiful Sinhala typography.",
-  "- Make this heading area visually prominent and elegant.",
-  "- Use a subtle golden decorative accent or delicate ornamental details around the reserved area without making it visually crowded.",
-  "",
-  "### 3. Main Appreciation Message Placeholder",
-  "",
-  "The most important element of this artwork is the appreciation message area.",
-  "",
-  "Reserve at least 50% of the entire artwork's visual area for a large, beautiful, empty text placeholder.",
-  "",
-  "This area must be specifically designed to accommodate a lengthy Sinhala Punyunumodana appreciation message.",
-  "",
-  "Placeholder requirements:",
-  "",
-  "- Allocate at least half of the total canvas area to this section.",
-  "- Make it spacious enough for multiple paragraphs of Sinhala text.",
-  "- Use a premium ivory, warm cream, or subtle light-golden background.",
-  "- Create an elegant, clearly defined rectangular or softly curved text panel.",
-  "- Use delicate golden borders and minimal traditional Sri Lankan Buddhist ornamental details.",
-  "- Ensure excellent readability when black or dark-brown Sinhala text is added later.",
-  "- Keep the interior completely empty, clean, and free from decorative objects.",
-  "- Do not add sample text, placeholder labels, random letters, or decorative patterns inside the writing area.",
-  "",
-  "The placeholder must look intentionally designed for a premium appreciation certificate, not like an ordinary blank box.",
-  "",
-  "### 4. Buddhist Visual Atmosphere",
-  "",
-  "Create a beautiful and peaceful Sri Lankan Buddhist atmosphere.",
-  "",
-  "Use suitable visual elements such as:",
-  "",
-  "- Soft golden Buddha-inspired lighting.",
-  "- Elegant lotus flowers and subtle lotus patterns.",
-  "- Delicate Buddhist architectural details.",
-  "- Traditional Sri Lankan temple-inspired ornamental elements.",
-  "- Gentle golden illumination.",
-  "- Subtle cream, ivory, antique gold, warm beige, and deep maroon tones.",
-  "- Beautiful natural lighting and a peaceful spiritual atmosphere.",
-  "",
-  "The design should communicate devotion, gratitude, generosity, blessings, and the value of meritorious deeds.",
-  "",
-  "Avoid excessive religious decorations or overcrowding.",
-  "",
-  "### 5. Layout and Composition",
-  "",
-  "Create a sophisticated layout with a clear visual hierarchy:",
-  "",
-  "TOP SECTION:",
-  "A large, beautiful, empty heading area reserved for the Sinhala word \"පුණ්‍යානුමෝදනා\".",
-  "",
-  "MIDDLE / MAIN SECTION:",
-  "A very large appreciation message placeholder occupying at least 50% of the total artwork.",
-  "",
-  "PHOTOGRAPHIC SECTION:",
-  two
-    ? "Integrate the donor's actual photograph and the Pinkama-related photograph in prominent, aesthetically balanced positions. They can be positioned side by side, in elegant photographic frames, or incorporated into the upper and lower decorative sections depending on the reference images."
-    : "Integrate the uploaded reference photograph in a prominent, aesthetically balanced position. It can be placed in an elegant photographic frame or incorporated into the upper or lower decorative section depending on the reference image.",
-  "",
-  two
-    ? "The photographs must be large enough to be clearly recognizable and visually meaningful."
-    : "The photograph must be large enough to be clearly recognizable and visually meaningful.",
-  "",
-  two
-    ? "Ensure that the photographs do not reduce the size of the main appreciation text placeholder."
-    : "Ensure that the photograph does not reduce the size of the main appreciation text placeholder.",
-  "",
-  "### 6. Design Quality",
-  "",
-  "Art direction: Premium Sri Lankan Buddhist ceremonial design.",
-  "",
-  "Visual style:",
-  "",
-  "- Modern luxury Buddhist aesthetic.",
-  "- Minimal but richly detailed.",
-  "- Elegant editorial composition.",
-  "- Professional graphic designer quality.",
-  "- Beautiful visual balance.",
-  "- Sophisticated typography-ready layout.",
-  "- High-end certificate design.",
-  "- Realistic photographic integration.",
-  "- Premium golden finishing.",
-  "",
-  "Avoid:",
-  "",
-  "- Generic AI poster aesthetics.",
-  "- Cheap-looking gradients.",
-  "- Excessive decorations.",
-  "- Cartoon-style illustrations.",
-  "- Unnecessary text.",
-  "- Random Sinhala characters.",
-  "- Watermarks.",
-  "- Fake logos.",
-  "- Small or cramped text areas.",
-  "- Overlapping photographs and text placeholders.",
-  "",
-  "### 7. Technical Requirements",
-  "",
-  "- Aspect Ratio: 3:4 Portrait.",
-  "- Resolution: High-resolution, preferably 4K quality.",
-  "- Sharp photographic details.",
-  "- Clean edges and premium finishing.",
-  "- Suitable for professional digital sharing and high-quality printing.",
-  "",
-  "**FINAL INSTRUCTION:**",
-  "",
-  two
-    ? "Generate ONLY the finished visual artwork with the donor's actual photograph, the actual Pinkama-related photograph, the large empty Sinhala heading area, and the spacious appreciation-message placeholder."
-    : "Generate ONLY the finished visual artwork with the uploaded actual photograph, the large empty Sinhala heading area, and the spacious appreciation-message placeholder.",
-  "",
-  "Do not generate any written Sinhala or English text.",
-  "",
-  "The final result must look like a premium, professionally art-directed Sri Lankan Buddhist Punyanumodana appreciation certificate, with at least half of the artwork reserved as a beautiful, spacious, completely empty area for adding the appreciation message later."
+    "STRICT RULES",
+    "- Generate NO text of any kind: no Sinhala, no English, no numbers, no signature, no logo, no watermark.",
+    "- Keep the title banner and the main text panel completely empty.",
+    "- Do not add any photograph, face or person other than those in the user's uploaded photograph(s).",
+    "- Do not shrink the main text panel or let anything overlap it.",
+    "- Output only the finished poster artwork, 3:4 portrait, sharp and high resolution."
   ].join("\n");
 }
 
-/** Two-reference prompt (verbatim original brief). */
+/** Two-photograph prompt. */
 export const BASE_PROMPT = composeBasePrompt(2);
 
-/** Single-reference prompt, used when only one photo is attached. */
+/** Single-photograph prompt. */
 export const SINGLE_REF_PROMPT = composeBasePrompt(1);
 
-/**
- * The full brief for the image model, chosen by how many reference photos are
- * attached (one or two). It already tells the model to write no text, so no
- * date, style or hand-off line is appended.
- */
+/** The full brief, chosen by how many user photographs are attached (one or two). */
 export function buildPrompt(referenceCount = 1) {
   return Number(referenceCount) >= 2 ? BASE_PROMPT : SINGLE_REF_PROMPT;
 }
 
 /* ------------------------------------------------------------------ */
-/* Generation                                                          */
+/* Helpers                                                             */
 /* ------------------------------------------------------------------ */
-
-function puterRequest(prompt, inputImages, { model, quality }) {
-  const request = {
-    prompt,
-    model,
-    // 3:4 portrait, the sheet's own format.
-    ratio: { w: 3, h: 4 },
-    input_images: inputImages
-  };
-  if (quality) request.quality = quality;
-  return request;
-}
 
 function describeError(error) {
   if (!error) return null;
-  const code = error.errorCode || error.code || "";
-  const text = (error.message || error.error || error.toString() || "").trim();
+  const code = error.errorCode || error.code || (error.error && error.error.code) || "";
+  const text = String(error.message || (error.error && error.error.message) || error.error || (typeof error === "string" ? error : "") || "").trim();
   return { code: String(code), text: text.slice(0, 400) };
+}
+
+function errorBlob(error) {
+  const info = describeError(error) || { code: "", text: "" };
+  return (info.code + " " + info.text).toLowerCase();
 }
 
 /** Turn a Puter rejection into a Sinhala message the user can act on. */
@@ -262,25 +124,80 @@ function generationError(error) {
   const info = describeError(error) || { code: "", text: "" };
   const blob = (info.code + " " + info.text).toLowerCase();
   let message;
+  let kind = "generate";
   if (blob.includes("moderation")) {
     message = "GPT Image ඡායාරූපය / prompt එක ප්‍රතික්ෂේප කළා (content filter). වෙනත් ඡායාරූප යොදා නැවත උත්සාහ කරන්න.";
   } else if (blob.includes("insufficient_funds") || blob.includes("402") || blob.includes("funds") || blob.includes("credit")) {
-    message = "Puter AI credits ප්‍රමාණවත් නැත. Puter.com එකේ ලොග් වී credits ලබාගෙන නැවත උත්සාහ කරන්න.";
-  } else if (blob.includes("upstream_timeout") || blob.includes("timeout") || blob.includes("timed out")) {
+    kind = "funds";
+    message = "Puter නොමිලේ allowance එක (credits) මේ මාසයට ප්‍රමාණවත් නැත.";
+  } else if (blob.includes("timeout") || blob.includes("timed out")) {
     message = "GPT Image සෑදීමේ කාලය ඉකුත් විය. නැවත උත්සාහ කරන්න.";
-  } else if (blob.includes("upstream") || blob.includes("502") || blob.includes("503") || blob.includes("provider")) {
-    message = "OpenAI image service එක තාවකාලිකව නොමැත. මොහොතකින් නැවත උත්සාහ කරන්න.";
   } else if (blob.includes("rate") || blob.includes("quota") || blob.includes("429")) {
     message = "ඉල්ලීම් ගණන ඉක්මවා ඇත. ටික වේලාවකින් නැවත උත්සාහ කරන්න.";
-  } else if (blob.includes("401") || blob.includes("unauthor") || blob.includes("sign in") || blob.includes("sign-in")) {
+  } else if (blob.includes("401") || blob.includes("unauthor") || blob.includes("sign in") || blob.includes("sign-in") || blob.includes("auth")) {
+    kind = "auth";
     message = "Puter sign-in එකක් අවශ්‍යයි. \"Puter එකට sign in\" ඔබා නැවත උත්සාහ කරන්න.";
+  } else if (blob.includes("upstream") || blob.includes("502") || blob.includes("503") || blob.includes("provider") || blob.includes("unavailable")) {
+    message = "OpenAI image service එක තාවකාලිකව නොමැත. මොහොතකින් නැවත උත්සාහ කරන්න.";
   } else if (blob.includes("input") || blob.includes("image") || blob.includes("file")) {
     message = "ඡායාරූපය GPT Image ට යැවිය නොහැකි විය. එය නැවත එක් කර උත්සාහ කරන්න.";
   } else {
     message = "GPT Image පත සෑදීමේ දෝෂයක්: " + (info.text || "unknown");
   }
-  return new PuterError("generate", message, info);
+  return new PuterError(kind, message, info);
 }
+
+/** Shrink a phone photograph before it travels: faster, cheaper, and far less likely to fail. */
+async function shrinkPhoto(file, maxEdge = 1536) {
+  try {
+    if (!file || !/^image\/(jpeg|png|webp)/i.test(file.type || "")) return file;
+    const bitmap = await createImageBitmap(file);
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (longest <= maxEdge && file.size < 1.4 * 1024 * 1024) {
+      bitmap.close && bitmap.close();
+      return file;
+    }
+    const scale = Math.min(1, maxEdge / longest);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close && bitmap.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (!blob) return file;
+    const base = (file.name || "photo").replace(/\.[a-z0-9]+$/i, "");
+    return new File([blob], base + ".jpg", { type: "image/jpeg" });
+  } catch (error) {
+    return file;
+  }
+}
+
+/** The "Golden Merit" design reference that is sent as Image 1. */
+async function loadStyleReference() {
+  const response = await fetch(GOLDEN_STYLE_REF_URL, { cache: "force-cache" });
+  if (!response.ok) throw new Error("style reference " + response.status);
+  const blob = await response.blob();
+  return new File([blob], "design-reference.jpg", { type: blob.type || "image/jpeg" });
+}
+
+/**
+ * The attempts for one click: the chosen model at the chosen quality, the same
+ * model one tier cheaper, then a different model at the cheapest tier. Each
+ * step only runs if the previous one failed for a reason another step can fix.
+ */
+function buildPlan(model, quality) {
+  const order = ["low", "medium", "high"];
+  const wanted = order.includes(quality) ? quality : DEFAULT_IMAGE_QUALITY;
+  const plan = [{ model, quality: wanted }];
+  const lower = order[Math.max(0, order.indexOf(wanted) - 1)];
+  if (lower !== wanted) plan.push({ model, quality: lower });
+  if (model !== FALLBACK_MODEL) plan.push({ model: FALLBACK_MODEL, quality: "low" });
+  return plan;
+}
+
+/* ------------------------------------------------------------------ */
+/* Generation                                                          */
+/* ------------------------------------------------------------------ */
 
 /**
  * Generate the artwork with OpenAI GPT Image through Puter.js.
@@ -289,66 +206,80 @@ function generationError(error) {
  * @param {string} options.prompt        the brief (buildPrompt)
  * @param {File[]} options.inputImages   one or two photos: donor and/or Pinkama
  * @param {string} [options.model]       one of IMAGE_MODELS
- * @param {(message:string) => void} [options.onStart] called before the request
- * @returns {Promise<{image: HTMLImageElement, src: string, width: number, height: number, model: string}>}
+ * @param {string} [options.quality]     low | medium | high
+ * @param {(message:string) => void} [options.onStart] progress text
  */
-export async function generateArtwork({ prompt, inputImages = [], model = DEFAULT_IMAGE_MODEL, onStart = null } = {}) {
+export async function generateArtwork({ prompt, inputImages = [], model = DEFAULT_IMAGE_MODEL, quality = DEFAULT_IMAGE_QUALITY, signedIn = false, onStart = null } = {}) {
   if (!prompt || !String(prompt).trim()) {
     throw new PuterError("prompt", "Prompt එක හිස්ය.");
   }
   if (!inputImages.length) {
     throw new PuterError("images", "අවම වශයෙන් එක් ඡායාරූපයක් අවශ්‍යයි (දායකයාගේ හෝ පිංකමේ).");
   }
+  const say = (message) => { if (onStart) onStart(message); };
   const photoLabel = inputImages.length > 1 ? "ඡායාරූප " + inputImages.length : "ඡායාරූපය";
+
+  say("Puter.js load කරමින්...");
   const puter = await loadPuter();
   if (!puter.ai || typeof puter.ai.txt2img !== "function") {
     throw new PuterError("sdk", "Puter.js SDK එකේ txt2img නොමැත. Page එක reload කර නැවත උත්සාහ කරන්න.");
   }
 
-  // GPT Image runs on Puter's credits, so the first sheet needs a Puter account.
-  // The sign-in window is Puter's own, and it is opened from this click.
-  if (!await puterUser()) {
-    if (onStart) onStart("Puter sign-in window එකේ sign in වෙන්න...");
+  // The model runs on the user's own Puter allowance, so the first sheet needs
+  // a (free) Puter account. The window is Puter's own and opens from this click.
+  if (!signedIn && !await puterUser()) {
+    say("Puter sign-in window එකේ sign in වෙන්න (නොමිලේ ගිණුමක්)...");
     await puterSignIn();
-    if (onStart) onStart("Sign in සාර්ථකයි. " + photoLabel + " OpenAI ට යවමින්...");
   }
 
+  say(photoLabel + " සකසමින්...");
+  const [style, ...photos] = await Promise.all([
+    loadStyleReference(),
+    ...inputImages.map((file) => shrinkPhoto(file))
+  ]);
+  const files = [style, ...photos];
+
+  const plan = buildPlan(model, quality);
   let lastError = null;
-  for (let attempt = 0; attempt < PRECISE_QUALITIES.length; attempt += 1) {
-    const quality = PRECISE_QUALITIES[attempt];
-    if (onStart) {
-      onStart(attempt === 0
-        ? "OpenAI GPT Image " + photoLabel + " සමඟ පත සාදමින්..."
-        : "මෙම quality tier එක නොමැති නිසා lower quality එකකින් නැවත උත්සාහ කරමින්...");
-    }
+  for (let step = 0; step < plan.length; step += 1) {
+    const { model: stepModel, quality: stepQuality } = plan[step];
+    say(step === 0
+      ? "OpenAI GPT Image " + photoLabel + " සමඟ පත සාදමින්..."
+      : "වෙනත් සැකසුමකින් (" + stepQuality + ") නැවත උත්සාහ කරමින්...");
     try {
-      const image = await puter.ai.txt2img(puterRequest(prompt, inputImages, { model, quality }));
+      const image = await puter.ai.txt2img({
+        prompt,
+        model: stepModel,
+        quality: stepQuality,
+        // 3:4 portrait, the sheet's own format.
+        ratio: { w: 3, h: 4 },
+        input_images: files
+      });
       const src = image && (image.src || (typeof image.toString === "function" ? String(image) : ""));
       if (!src) throw new PuterError("empty", "GPT Image හිස් ප්‍රතිඵලයක් ලබා දුන්නේය. නැවත උත්සාහ කරන්න.");
-      appliedQuality = quality;
+      appliedQuality = stepQuality;
       return {
         image,
         src,
         width: image.naturalWidth || image.width || 0,
         height: image.naturalHeight || image.height || 0,
-        model,
-        quality
+        model: stepModel,
+        quality: stepQuality
       };
     } catch (error) {
       lastError = error;
-      const info = describeError(error) || { code: "", text: "" };
-      const blob = (info.code + " " + info.text).toLowerCase();
-      // Only a quality tier the provider rejects is worth another try.
-      const tierProblem = attempt < PRECISE_QUALITIES.length - 1 &&
-        /quality/.test(blob) && !/moderation|funds|credit|402/.test(blob);
-      if (!tierProblem) break;
+      const blob = errorBlob(error);
+      // A refused picture or a missing sign-in is not fixed by another try.
+      if (/moderation|unauthor|401|sign.?in/.test(blob)) break;
+      // Out of allowance even at the cheapest tier: nothing cheaper exists.
+      if (/insufficient|funds|402|credit/.test(blob) && stepQuality === "low") break;
     }
   }
   throw generationError(lastError);
 }
 
 /** The quality tier of the last successful request (shown in the status line). */
-let appliedQuality = "xhigh";
+let appliedQuality = DEFAULT_IMAGE_QUALITY;
 
 export function lastQuality() {
   return appliedQuality;

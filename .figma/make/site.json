@@ -1,0 +1,10 @@
+{
+  "description": "Create beautiful, mobile-friendly Buddhist merit appreciation posters from text prompts and uploaded image templates using free AI image generation.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

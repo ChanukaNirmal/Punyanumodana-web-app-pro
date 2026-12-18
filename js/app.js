@@ -51,13 +51,17 @@ import {
 import { TITLE_VARIANTS, loadTitleImage, paintAiTopic } from "./poster.js";
 import {
   DEFAULT_IMAGE_MODEL,
+  DEFAULT_IMAGE_QUALITY,
   IMAGE_MODELS,
+  IMAGE_QUALITIES,
   buildPrompt,
   generateArtwork,
   isKnownModel,
+  isKnownQuality,
   saveChatRequest
 } from "./imagegen.js";
-import { puterSignIn, puterUser, warmPuter } from "./puter.js";
+import { GOLDEN_TITLE_BOX, composeGoldenSheet, refineGoldenRegion } from "./golden.js";
+import { puterReady, puterSignIn, puterUser, warmPuter } from "./puter.js";
 import { detectPlaceholder } from "./detect.js";
 import {
   bindTitleInteractions,
@@ -126,6 +130,9 @@ const state = {
   /** Per title artwork: the box the user last placed (Reset brings it back). */
   titleDefaults: {},
   imageModel: readImageModel(),
+  imageQuality: readImageQuality(),
+  /** Known Puter sign-in state (null = not checked yet). */
+  puterSignedIn: null,
   designing: false,
   designAbort: null,
   requestKey: "",
@@ -507,6 +514,7 @@ function setupStaticEvents() {
   });
   $("editRegionBtn").addEventListener("click", openRegionEditor);
   $("designBtn").addEventListener("click", designTemplate);
+  $("localDesignBtn").addEventListener("click", designLocal);
   $("puterSignInBtn").addEventListener("click", onPuterSignIn);
   $("pasteTemplateBtn").addEventListener("click", pasteTemplate);
   $("copyPromptBtn").addEventListener("click", copyPrompt);
@@ -520,6 +528,17 @@ function setupStaticEvents() {
     modelSelect.addEventListener("change", () => {
       state.imageModel = isKnownModel(modelSelect.value) ? modelSelect.value : DEFAULT_IMAGE_MODEL;
       writeSetting("imageModel", state.imageModel);
+    });
+  }
+  const qualitySelect = $("imageQuality");
+  if (qualitySelect) {
+    qualitySelect.innerHTML = IMAGE_QUALITIES
+      .map((item) => '<option value="' + item.id + '">' + item.label + "</option>")
+      .join("");
+    qualitySelect.value = state.imageQuality;
+    qualitySelect.addEventListener("change", () => {
+      state.imageQuality = isKnownQuality(qualitySelect.value) ? qualitySelect.value : DEFAULT_IMAGE_QUALITY;
+      writeSetting("imageQuality", state.imageQuality);
     });
   }
   $("eventDate").addEventListener("change", () => {
@@ -1085,8 +1104,8 @@ async function copyPrompt() {
  * If generation fails the exact prompt is kept locally, so a sheet can still
  * be finished elsewhere and pasted/uploaded.
  */
-async function designTemplate() {
-  if (state.designing) return null;
+/** Check the form; marks the first problem and returns false when something is missing. */
+function validateDesignInputs() {
   const topic = currentTopic();
   const name = $("donorName").value.trim();
   const donation = $("donation").value.trim();
@@ -1108,12 +1127,54 @@ async function designTemplate() {
     valid = false;
   }
   if (!valid) {
-    const target = !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : $("refsCard");
+    const target = missingReferences().length ? $("refsCard") : !topic ? $("eventTopic") : !name ? $("donorName") : $("donation");
     target.scrollIntoView({ behavior: "smooth", block: "center" });
-    const focusTarget = !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
+    const focusTarget = missingReferences().length ? null : !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
     if (focusTarget) focusTarget.focus({ preventScroll: true });
-    return null;
   }
+  return valid;
+}
+
+/**
+ * The free, instant route: the built-in Golden Merit sheet with the user's
+ * photograph(s) placed in its photo area. Always works, with or without
+ * internet, and looks like the reference design.
+ */
+async function designLocal({ fromFallback = false } = {}) {
+  if (state.designing) return null;
+  if (!fromFallback && !validateDesignInputs()) return null;
+  setDesignBusy(true);
+  state.designing = true;
+  try {
+    setDesignStatus("Golden template එකට ඔබේ ඡායාරූප එක් කරමින්...", "info");
+    const photos = REF_SLOTS
+      .map((slot) => state.refs[slot] && state.refs[slot].image)
+      .filter(Boolean);
+    const canvas = await composeGoldenSheet(photos);
+    const sheet = await applyGeneratedTemplate(canvas.toDataURL("image/jpeg", 0.93), { golden: true });
+    if (sheet) {
+      setDesignStatus(
+        fromFallback
+          ? "AI සේවාව නොලැබුණු නිසා, නොමිලේ Golden template එකෙන් පත සාදන ලදී. title එක ඇදගෙන ගැලපෙන ලෙස තබන්න."
+          : "Golden template පත සාදන ලදී. title එක ඇදගෙන ගැලපෙන ලෙස තබන්න.",
+        "done"
+      );
+      showToast("පත සාදන ලදී.");
+    }
+    return sheet;
+  } catch (error) {
+    setDesignStatus(designErrorText(error), "error");
+    showToast("පත සෑදීමට නොහැක.");
+    return null;
+  } finally {
+    state.designing = false;
+    setDesignBusy(false);
+  }
+}
+
+async function designTemplate() {
+  if (state.designing) return null;
+  if (!validateDesignInputs()) return null;
 
   const prompt = currentPrompt();
   const photoCount = filledReferenceCount();
@@ -1128,22 +1189,45 @@ async function designTemplate() {
   setDesignBusy(true);
   state.designing = true;
   const started = Date.now();
+  let signInFailure = null;
+  // Safari and Chrome only allow Puter's sign-in window straight after a tap, so
+  // it is opened before anything slow (network, image work) can use the tap up.
+  if (state.puterSignedIn !== true && puterReady()) {
+    setDesignStatus("Puter sign-in window එක විවෘත වෙමින්... (නොමිලේ ගිණුමක්)", "info");
+    try {
+      await puterSignIn();
+      state.puterSignedIn = true;
+    } catch (error) {
+      signInFailure = error;
+    }
+    if (signInFailure) {
+      setDesignStatus(designErrorText(signInFailure) + " AI නැතිව ඉදිරියට යාමට \"නොමිලේ Golden template\" බොත්තම භාවිත කරන්න.", "error");
+      refreshPuterAuth({ quiet: true });
+      state.designing = false;
+      setDesignBusy(false);
+      return null;
+    }
+  }
+  let fallbackToLocal = false;
+  let phase = "Puter.js මගින් ඡායාරූප " + photoCount + " OpenAI ට යවමින්...";
   const ticker = window.setInterval(() => {
     const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
-    setDesignStatus("OpenAI GPT Image පත සාදමින්... (" + seconds + "s) · තත්පර 15–60ක් ගත විය හැක.", "info");
+    setDesignStatus(phase + " (" + seconds + "s)", "info");
   }, 1000);
   try {
-    setDesignStatus("Puter.js මගින් reference ඡායාරූප " + photoCount + " OpenAI ට යවමින්...", "info");
+    setDesignStatus(phase, "info");
     const result = await generateArtwork({
       prompt,
       inputImages: referenceFiles(),
       model: state.imageModel,
-      onStart: (message) => setDesignStatus(message, "info")
+      quality: state.imageQuality,
+      signedIn: state.puterSignedIn === true,
+      onStart: (message) => { phase = message; setDesignStatus(message, "info"); }
     });
     window.clearInterval(ticker);
     const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
-    setDesignStatus("GPT Image පත ලැබුණි (" + seconds + "s, " + (result.quality || "xhigh") + " quality). පෙරදසුනට එකතු කරමින්...", "info");
-    const sheet = await applyGeneratedTemplate(result.src);
+    setDesignStatus("GPT Image පත ලැබුණි (" + seconds + "s, " + (result.quality || state.imageQuality) + " quality). පෙරදසුනට එකතු කරමින්...", "info");
+    const sheet = await applyGeneratedTemplate(result.src, { golden: true });
     if (sheet) {
       setDesignStatus("OpenAI පත සාදන ලදී. title එක ඇදගෙන, කොනෙන් හෝ slider එකෙන් ලොකු/කුඩා කරන්න.", "done");
       showToast("OpenAI පත සාදන ලදී.");
@@ -1158,13 +1242,24 @@ async function designTemplate() {
     if (error && (error.code === "auth" || error.code === "popup")) {
       refreshPuterAuth({ quiet: true });
     }
-    return null;
+    fallbackToLocal = !(error && (error.code === "auth" || error.code === "popup"));
   } finally {
     window.clearInterval(ticker);
     state.designing = false;
     state.designAbort = null;
     setDesignBusy(false);
   }
+  // The AI route could not finish: still hand the user a finished poster
+  // from the built-in Golden template (free, instant, needs no service).
+  if (fallbackToLocal) {
+    const failure = $("designStatus").textContent;
+    const sheet = await designLocal({ fromFallback: true });
+    if (sheet && failure) {
+      $("designStatus").textContent += " (AI: " + failure.slice(0, 200) + ")";
+    }
+    return sheet;
+  }
+  return null;
 }
 
 /**
@@ -1191,6 +1286,11 @@ function showReferenceError() {
   $("refError").hidden = false;
   $("refsCard").classList.add("has-error");
   return true;
+}
+
+function readImageQuality() {
+  const saved = readSetting("imageQuality", DEFAULT_IMAGE_QUALITY);
+  return isKnownQuality(saved) ? saved : DEFAULT_IMAGE_QUALITY;
 }
 
 function readImageModel() {
@@ -1224,11 +1324,13 @@ async function refreshPuterAuth({ quiet = false } = {}) {
   }
   puterAuthChecked = true;
   if (user) {
+    state.puterSignedIn = true;
     card.dataset.state = "signed-in";
     title.textContent = "Puter: " + (user.username || user.email || "signed in") + " · සූදානම්";
     if (note) note.textContent = "OpenAI GPT Image ඔබගේ Puter credits වලින් ක්‍රියා කරයි.";
     if (button) button.hidden = true;
   } else {
+    state.puterSignedIn = false;
     card.dataset.state = "signed-out";
     title.textContent = "Puter sign-in එකක් අවශ්‍යයි";
     if (note) note.textContent = "පළමු පත සාදන්නට ඔබගේම නොමිලේ Puter ගිණුමකින් sign in වන්න. එය Puter.com හි ම විවෘත වේ; app එකට API key එකක් හෝ ගිණුමක් නැත.";
@@ -1277,19 +1379,35 @@ function setDesignBusy(on) {
   $("designBtn").disabled = Boolean(on);
   $("designBtn").classList.toggle("is-working", Boolean(on));
   $("designBtnText").textContent = on ? "OpenAI පත සාදමින්..." : "AI එකෙන් පත සාදන්න";
-  const model = $("imageModel");
-  if (model) model.disabled = Boolean(on);
+  const local = $("localDesignBtn");
+  if (local) local.disabled = Boolean(on);
+  for (const id of ["imageModel", "imageQuality"]) {
+    const field = $(id);
+    if (field) field.disabled = Boolean(on);
+  }
   setStageBusy(on);
 }
 
 /**
  * Decode a generated image. Puter returns an <img> that may still be loading,
- * or a URL / data URI: the source is resolved, drawn into an offscreen canvas
- * at once (so a later URL expiry cannot lose it) and decoded again from there.
+ * or a URL / data URI. Hosted URLs often have no CORS headers, which makes a
+ * plain `crossOrigin` image fail (and a non-CORS one taint the canvas), so the
+ * bytes are fetched first; the pixels are then frozen into an offscreen canvas
+ * so a later URL expiry cannot lose them.
  */
+function decodeImage(url, crossOrigin) {
+  return new Promise((resolve, reject) => {
+    const element = new Image();
+    if (crossOrigin) element.crossOrigin = crossOrigin;
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error("ලැබුණු රූපය කියවිය නොහැක."));
+    element.src = url;
+  });
+}
+
 async function loadImageElement(source) {
   let resolved = source;
-  if (source && typeof source === "object") {
+  if (source && typeof source === "object" && !(source instanceof HTMLCanvasElement)) {
     if (source.complete === false) {
       await new Promise((resolve, reject) => {
         const done = () => resolve();
@@ -1300,34 +1418,48 @@ async function loadImageElement(source) {
     }
     resolved = source.currentSrc || source.src || String(source);
   }
-  const image = await new Promise((resolve, reject) => {
-    const element = new Image();
-    element.crossOrigin = "anonymous";
-    element.onload = () => resolve(element);
-    element.onerror = () => reject(new Error("ලැබුණු රූපය කියවිය නොහැක."));
-    element.src = String(resolved);
-  });
+  const url = String(resolved);
+  let image = null;
+  let objectUrl = "";
+  if (/^(data|blob):/i.test(url)) {
+    image = await decodeImage(url, "");
+  } else {
+    try {
+      const response = await fetch(url, { mode: "cors" });
+      if (!response.ok) throw new Error("fetch " + response.status);
+      objectUrl = URL.createObjectURL(await response.blob());
+      image = await decodeImage(objectUrl, "");
+    } catch (fetchError) {
+      try {
+        image = await decodeImage(url, "anonymous");
+      } catch (corsError) {
+        // Last resort: show it without CORS; reading pixels may then be refused.
+        image = await decodeImage(url, "");
+      }
+    }
+  }
   if (!image.naturalWidth) return image;
-  // Freeze the pixels now: signed URLs expire and blobs can be revoked.
   const copy = document.createElement("canvas");
   copy.width = image.naturalWidth;
   copy.height = image.naturalHeight;
-  const ctx = copy.getContext("2d");
-  ctx.drawImage(image, 0, 0);
-  return new Promise((resolve, reject) => {
-    const frozen = new Image();
-    frozen.onload = () => resolve(frozen);
-    frozen.onerror = () => reject(new Error("ලැබුණු රූපය කියවිය නොහැක."));
-    frozen.src = copy.toDataURL("image/png");
-  });
+  copy.getContext("2d").drawImage(image, 0, 0);
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+  let frozenUrl;
+  try {
+    frozenUrl = copy.toDataURL("image/jpeg", 0.96);
+  } catch (taint) {
+    throw new Error("OpenAI රූපය ආරක්ෂිත ලෙස කියවිය නොහැකි විය. නැවත උත්සාහ කරන්න, හෝ \"නොමිලේ Golden template\" භාවිත කරන්න.");
+  }
+  return decodeImage(frozenUrl, "");
 }
 
 /** Lay the new artwork out and find the empty panel the blessing goes into. */
-async function loadSheetFromSource(source) {
+async function loadSheetFromSource(source, { golden = false } = {}) {
   const image = await loadImageElement(source);
   if (!image.naturalWidth) throw new Error("රූපය හිස්ය.");
   const raw = rasterizeTemplate(image, false);
-  const found = detectPlaceholder(raw);
+  let found = detectPlaceholder(raw);
+  if (golden) found = { ...found, ...refineGoldenRegion(found), alternate: null };
   const composed = composeTemplate(raw, found);
   const canvas = composed.canvas;
   const blob = await canvasToBlob(canvas, "image/jpeg", 0.94);
@@ -1353,10 +1485,11 @@ function headingFits(region) {
   return panel >= 520;
 }
 
-async function applyGeneratedTemplate(source) {
+async function applyGeneratedTemplate(source, { golden = false } = {}) {
   setBusy(true, "පත මෙම app එකට ගනිමින්...");
   try {
-    const sheet = await loadSheetFromSource(source);
+    const sheet = await loadSheetFromSource(source, { golden });
+    sheet.golden = golden;
     await commitSheet(sheet);
     return sheet;
   } catch (error) {
@@ -1383,7 +1516,18 @@ async function commitSheet(sheet) {
   if (saved) setTemplateMode("ai");
   const titleImage = await loadTitleImage(state.titleVariant);
   state.titleImage = titleImage;
-  state.titleBox = prepareTitleBox(titleImage, getTitleBox());
+  const titleThumb = $("titleBoxImage");
+  const titleEntry = TITLE_VARIANTS.find((item) => item.id === state.titleVariant);
+  if (titleThumb && titleEntry) titleThumb.src = titleEntry.src;
+  if (sheet.golden) {
+    // Both the built-in sheet and the AI sheet (made to imitate it) carry the
+    // maroon banner at the same place, so the title starts right inside it.
+    state.titleBox = prepareTitleBox(titleImage, GOLDEN_TITLE_BOX);
+    for (const variant of TITLE_VARIANTS) state.titleDefaults[variant.id] = normalizeTitleBox(state.titleBox);
+    setTitleBox(normalizeTitleBox(state.titleBox));
+  } else {
+    state.titleBox = prepareTitleBox(titleImage, getTitleBox());
+  }
   writeRegion(state.region);
   syncStageState();
   await renderTemplatePreview();
@@ -1395,6 +1539,7 @@ function syncStageState() {
   const stage = $("templateStage");
   if (!stage) return;
   stage.classList.toggle("has-sheet", Boolean(state.sheet));
+  document.body.classList.toggle("has-sheet", Boolean(state.sheet));
 }
 
 async function loadAiSheetFromStore() {

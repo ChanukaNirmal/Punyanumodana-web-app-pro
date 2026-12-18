@@ -54,9 +54,10 @@
         <div class="activation-intro">
           <p class="kicker">එක් වරක් සක්‍රීය කරන්න</p>
           <h2>ඔබගේ පුණ්‍යානුමෝදනා පත් <span>තත්පර කිහිපයකින්</span></h2>
-          <p class="intro-copy">ඡායාරූප 1ක් (අවශ්‍ය නම් 2ක්) දී, දායකයාගේ නම හා දායකත්වය ලියන්න. "AI එකෙන් පත සාදන්න" ඔබන විට OpenAI GPT Image (Puter.js) මගින් සම්පූර්ණ පුණ්‍යානුමෝදනා පත සාදවා මෙතනට ගනී. පත PNG හෝ A4 PDF ලෙස සුරකින්න. පත් සෑදීම, PDF සහ සුරැකීම ඔබගේ උපාංගයේම සිදුවේ.</p>
+          <p class="intro-copy">ඡායාරූප 1ක් (අවශ්‍ය නම් 2ක්) දී, දායකයාගේ නම හා දායකත්වය ලියන්න. OpenAI GPT Image (Puter.js) මගින් හෝ ක්ෂණික නොමිලේ Golden template එකෙන් රන්වන් පුණ්‍යානුමෝදනා පත සාදා, PNG හෝ A4 PDF ලෙස සුරකින්න.</p>
           <ul class="feature-list">
             <li><span class="feature-check">✓</span><span>API key අවශ්‍ය නැත · Puter.js හරහා නොමිලේ OpenAI</span></li>
+            <li><span class="feature-check">✓</span><span>AI නොලැබුණත් නොමිලේ Golden template එකෙන් ක්ෂණිකව පත</span></li>
             <li><span class="feature-check">✓</span><span>ඡායාරූප 1කින් (අවශ්‍ය නම් 2කින්) OpenAI සාදන ලස්සන පතක්</span></li>
             <li><span class="feature-check">✓</span><span>පුණ්‍යානුමෝදනා title එක ඇදගෙන, ලොකු/කුඩා කර ඕනෑම තැනකට තබන්න</span></li>
             <li><span class="feature-check">✓</span><span>WhatsApp, Print, PNG සහ PDF</span></li>
@@ -118,7 +119,7 @@
           <div>
             <p class="kicker">පුණ්‍යානුමෝදනා පත</p>
             <h2>අලුත් පත් සාදන්න</h2>
-            <p class="intro-copy">මාතෘකාව ලියා, ඡායාරූපයක් (අවශ්‍ය නම් 2ක්) එක් කර, ඔබේම පුණ්‍යානුමෝදනා template එකක් සකසන්න.</p>
+            <p class="intro-copy">ඡායාරූප එක් කර, විස්තර ලියා, රන්වන් පුණ්‍යානුමෝදනා පත පියවර හතරකින් සාදන්න.</p>
           </div>
           <span class="status-pill"><span></span><span id="statusText">නොමිලේ</span></span>
         </div>
@@ -132,15 +133,22 @@
         </div>
 
         <form id="receiptForm" novalidate>
+          <ol class="stepper" aria-label="පියවර">
+            <li><b>1</b><span>ඡායාරූප</span></li>
+            <li><b>2</b><span>විස්තර</span></li>
+            <li><b>3</b><span>පත</span></li>
+            <li><b>4</b><span>ඡේදය</span></li>
+          </ol>
+
           <section class="card refs-card" id="refsCard">
             <div class="card-heading">
               <div>
-                <p class="eyebrow">02 · ඡායාරූප</p>
-                <h3>OpenAI ට යවන reference ඡායාරූප</h3>
+                <p class="eyebrow">01 · ඡායාරූප</p>
+                <h3>ඔබේ ඡායාරූප</h3>
               </div>
               <span id="photoCount" class="meta-label">0 / 2 ඡායාරූප</span>
             </div>
-            <p class="card-copy"><b>අවම වශයෙන් එක් ඡායාරූපයක් අවශ්‍යයි.</b> මේ ඡායාරූපවලින් එකක් හෝ දෙකම (Ref 1 · දායකයාගේ, Ref 2 · පිංකමේ) හා ඔබේ විස්තර OpenAI GPT Image ට යවා, ඒවාට ගැලපෙන ලස්සන පුණ්‍යානුමෝදනා template එකක් සාදවා ගනී. ඡායාරූප ඔබගේ උපාංගයේම තබා ගැනේ; සාදන විට පමණක් Puter.js හරහා OpenAI ට යයි.</p>
+            <p class="card-copy"><b>අවම වශයෙන් එක් ඡායාරූපයක් අවශ්‍යයි.</b> දායකයාගේ හෝ පින්කමේ ඡායාරූපය (දෙකම දිය හැක) පතේ ඉහළ වම් කොටසේ ලස්සනට යෙදේ. ඡායාරූප ඔබගේ උපාංගයේම තබා ගැනේ; AI භාවිත කරන්නේ නම් පමණක් Puter.js හරහා OpenAI ට යයි.</p>
             <div class="ref-grid">
               <div class="ref-slot" data-slot="donor">
                 <span class="ref-badge">Ref 1</span>
@@ -166,58 +174,16 @@
             <p id="refError" class="field-error" hidden></p>
           </section>
 
-          <div class="layout-grid">
-            <section class="card template-card ai-card" id="aiCard">
-              <div class="card-heading">
-                <div>
-                  <p class="eyebrow">03 · TEMPLATE</p>
-                  <h3>OpenAI සාදන පුණ්‍යානුමෝදනා පත</h3>
-                </div>
-                <span id="templateName" class="meta-label">පතක් නැත</span>
+          <section class="card details-card" id="detailCard">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">02 · විස්තර</p>
+                <h3>දායක හා පින්කම් විස්තර</h3>
               </div>
-              <p class="card-copy">ඡායාරූපය (1ක් හෝ 2ක්) හා විස්තර දී <b>"AI එකෙන් පත සාදන්න"</b> ඔබන්න. සම්පූර්ණ prompt එක හා reference ඡායාරූපය (අවශ්‍ය නම් දෙකම) OpenAI GPT Image ට (<b>Puter.js</b> හරහා, API key නැතිව) යවා, එය සාදන පුණ්‍යානුමෝදනා පත <b>ස්වයංක්‍රීයව</b> මේ පෙරදසුනට ගෙන එයි.</p>
+            </div>
+            <p class="card-copy">මෙහි ලියන දේ පතේ <b>මාතෘකාවටත්</b>, <b>පුණ්‍යානුමෝදනා ඡේදයටත්</b> යෙදේ.</p>
 
-              <div class="auto-steps" aria-hidden="true">
-                <span class="auto-step"><b>1</b>ඡායාරූපය (අවම 1ක්)</span>
-                <i class="auto-link"></i>
-                <span class="auto-step"><b>2</b>OpenAI</span>
-                <i class="auto-link"></i>
-                <span class="auto-step"><b>3</b>පත මෙතනට</span>
-                <i class="auto-link"></i>
-                <span class="auto-step"><b>4</b>Title එක තබන්න</span>
-              </div>
-
-              <div class="field">
-                <label for="imageModel">OpenAI image model</label>
-                <select id="imageModel" name="imageModel">
-                  <option value="openai:gpt-image-2.6-flare" selected>GPT Image 2.6 · Flare — වේගවත් (නිර්දේශිත)</option>
-                  <option value="openai:gpt-image-2.6-sunburst">GPT Image 2.6 · Sunburst — වැඩි විස්තර / නිරවද්‍යතාව</option>
-                </select>
-                <p class="hint">Flare එක වේගයටත්, Sunburst එක විස්තර, layout නිරවද්‍යතාව හා edit කිරීමටත් හොඳයි. Puter.js භාවිත කරන්නේ ඔබගේම Puter නොමිලේ credits පමණි.</p>
-              </div>
-
-              <!-- Puter sign-in: the image model runs on the user's own Puter
-                   credits, so the first sheet needs this window once. -->
-              <div id="puterAuth" class="puter-auth" data-state="checking">
-                <span id="puterAuthDot" class="puter-auth-dot" aria-hidden="true"></span>
-                <div class="puter-auth-copy">
-                  <p id="puterAuthTitle">Puter ගිණුම පරීක්ෂා කරමින්...</p>
-                  <p id="puterAuthNote" class="hint">පළමු පත සාදන්නට Puter sign-in එකක් අවශ්‍යයි. එය Puter.com හි ඔබගේම නොමිලේ ගිණුමකි; app එකට API key එකක් නැත.</p>
-                </div>
-                <button id="puterSignInBtn" class="btn btn-outline btn-small" type="button" hidden>Puter එකට sign in</button>
-              </div>
-
-              <details class="prompt-box" id="promptBox">
-                <summary>
-                  <span>OpenAI ට යවන prompt එක</span>
-                  <span id="promptMeta" class="meta-label"></span>
-                </summary>
-                <pre id="promptPreview" tabindex="0"></pre>
-                <div class="button-row">
-                  <button id="copyPromptBtn" class="btn btn-quiet btn-small" type="button">Prompt copy</button>
-                </div>
-              </details>
-
+            <div class="form-grid">
               <div class="field topic-field" id="topicCard">
                 <div class="topic-heading">
                   <label for="eventTopic">පින්කම / ඉදිකිරීම මාතෘකාවක් ලෙස</label>
@@ -271,20 +237,81 @@
                 <input id="eventDate" name="eventDate" type="date">
                 <p id="eventDateHint" class="hint"></p>
               </div>
+            </div>
+          </section>
 
-              <div class="button-row">
-                <button id="designBtn" class="btn btn-primary btn-large" type="button">
-                  <span id="designBtnText">AI එකෙන් පත සාදන්න</span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
+          <section class="card template-card ai-card" id="aiCard">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">03 · පත සාදන්න</p>
+                <h3>පුණ්‍යානුමෝදනා පත</h3>
               </div>
-              <p id="designStatus" class="design-status" role="status" aria-live="polite"></p>
+              <span id="templateName" class="meta-label">පතක් නැත</span>
+            </div>
+            <p class="card-copy">ඡායාරූප හා විස්තර දුන් පසු, පත සාදන ක්‍රමයක් තෝරන්න. දෙකෙන්ම ලැබෙන්නේ උඩ ඇති නිදර්ශනයේ (රන්වන් විලාසයේ) පතමයි.</p>
 
-              <div id="templateStage" class="template-stage">
+            <!-- Puter sign-in: the image model runs on the user's own free Puter
+                 allowance, so the first sheet needs this window once. -->
+            <div id="puterAuth" class="puter-auth" data-state="checking">
+              <span id="puterAuthDot" class="puter-auth-dot" aria-hidden="true"></span>
+              <div class="puter-auth-copy">
+                <p id="puterAuthTitle">Puter ගිණුම පරීක්ෂා කරමින්...</p>
+                <p id="puterAuthNote" class="hint">පළමු AI පත සාදන්නට Puter sign-in එකක් අවශ්‍යයි. එය Puter.com හි ඔබගේම නොමිලේ ගිණුමකි; app එකට API key එකක් නැත.</p>
+              </div>
+              <button id="puterSignInBtn" class="btn btn-outline btn-small" type="button" hidden>Puter එකට sign in</button>
+            </div>
+
+            <div class="make-options">
+              <button id="designBtn" class="btn btn-primary btn-large make-btn" type="button">
+                <span class="make-btn-copy">
+                  <span id="designBtnText">AI එකෙන් පත සාදන්න</span>
+                  <small>OpenAI GPT Image · තත්පර 15–60</small>
+                </span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button id="localDesignBtn" class="btn btn-gold btn-large make-btn" type="button">
+                <span class="make-btn-copy">
+                  <span>නොමිලේ Golden template</span>
+                  <small>ක්ෂණිකව · AI / internet අවශ්‍ය නැත</small>
+                </span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" fill="currentColor"/></svg>
+              </button>
+            </div>
+            <p id="designStatus" class="design-status" role="status" aria-live="polite"></p>
+
+            <details class="settings-box">
+              <summary><span>AI සැකසුම්</span><span class="meta-label">model · quality · Puter</span></summary>
+              <div class="field">
+                <label for="imageModel">OpenAI image model</label>
+                <select id="imageModel" name="imageModel">
+                  <option value="openai:gpt-image-2.6-flare" selected>GPT Image 2.6 · Flare</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="imageQuality">Quality</label>
+                <select id="imageQuality" name="imageQuality">
+                  <option value="medium" selected>Medium</option>
+                </select>
+                <p class="hint">Medium නොමිලේ Puter allowance එකට ගැලපේ. High / ඉහළ tiers වැඩි credits වැය කරයි. AI අසාර්ථක වුවහොත් පහළ quality එකකින් ස්වයංක්‍රීයව නැවත උත්සාහ කර, අවසානයේ Golden template එකෙන් පත සාදයි.</p>
+              </div>
+
+              <details class="prompt-box" id="promptBox">
+                <summary>
+                  <span>OpenAI ට යවන prompt එක</span>
+                  <span id="promptMeta" class="meta-label"></span>
+                </summary>
+                <pre id="promptPreview" tabindex="0"></pre>
+                <div class="button-row">
+                  <button id="copyPromptBtn" class="btn btn-quiet btn-small" type="button">Prompt copy</button>
+                </div>
+              </details>
+            </details>
+
+            <div id="templateStage" class="template-stage">
                 <div id="templateEmpty" class="template-empty">
                   <span aria-hidden="true">☸</span>
                   <p>පත තවම නැත</p>
-                  <small>විස්තර ලියා "AI එකෙන් පත සාදන්න" ඔබන්න</small>
+                  <small>ඉහළින් ඇති බොත්තමක් ඔබා පත සාදන්න</small>
                 </div>
                 <canvas id="templatePreview" width="600" height="750" aria-label="පතේ පෙරදසුන"></canvas>
                 <div id="regionOverlay" class="region-overlay" hidden><span>පෙළ තැබෙන තැන</span></div>
@@ -338,35 +365,14 @@
                     </label>
                   </div>
                 </div>
-                <div class="style-group">
-                  <span class="field-label">Template විලාසය</span>
-                  <div class="choice-grid choice-grid-compact">
-                    <label class="choice"><input type="radio" name="posterStyle" value="serene" checked><span>සන්සුන්</span></label>
-                    <label class="choice"><input type="radio" name="posterStyle" value="watercolor"><span>ජල වර්ණ</span></label>
-                    <label class="choice"><input type="radio" name="posterStyle" value="dawn"><span>අරුණෝදය</span></label>
-                    <label class="choice"><input type="radio" name="posterStyle" value="festive"><span>සැරසිලි</span></label>
-                  </div>
-                </div>
               </div>
-            </section>
-
-            <section class="card details-card" id="detailCard">
-              <div class="card-heading">
-                <div>
-                  <p class="eyebrow">04 · DETAILS</p>
-                  <h3>දායක විස්තර</h3>
-                </div>
-              </div>
-              <p class="card-copy">මෙහි ඇති නම හා දායකත්වය "පුණ්‍යානුමෝදනා ඡේදය සාදන්න" ඔබන විට AI සාදන පතේ පුණ්‍යානුමෝදනා ඡේදයට එකතු වේ. ඉහළින් <b>03</b> කොටුවේ ඇති නම හා දායකත්වය මෙහි ටයිප් කරන දෙයට ම සමාන විය යුතුය.</p>
-              <p class="hint" role="note">නම හා දායකත්වය ලියා ඇත්තේ 03 කොටුවේය. මෙම කොටුව පෙරදසුන සමඟ පමණක් සම්බන්ධ වේ.</p>
-            </section>
-          </div>
+          </section>
 
           <section class="card pirith-card" id="pirithCard">
             <div class="pirith-heading">
               <span class="pirith-mark" aria-hidden="true">☸</span>
               <div>
-                <p class="eyebrow">05 · PIRITH PIYASA</p>
+                <p class="eyebrow">අමතර · PIRITH PIYASA</p>
                 <h3>පුණ්‍යානුමෝදනා පිරිත් පියස</h3>
               </div>
             </div>
@@ -386,7 +392,7 @@
             <div class="pirith-heading">
               <span class="dharma-mark" aria-hidden="true">☸</span>
               <div>
-                <p class="eyebrow">06 · DHARMA VIMANSA</p>
+                <p class="eyebrow">අමතර · DHARMA VIMANSA</p>
                 <h3>පුණ්‍යානුමෝදනා ධර්ම විමංසා</h3>
               </div>
             </div>
@@ -405,7 +411,7 @@
           <section class="card manual-card">
             <div class="card-heading">
               <div>
-                <p class="eyebrow">07 · OPTIONAL</p>
+                <p class="eyebrow">අමතර · OPTIONAL</p>
                 <h3>අමතර පණිවිඩය <span class="optional">අවශ්‍ය නම් පමණි</span></h3>
               </div>
               <span id="manualCount" class="meta-label">0 / 1400</span>
