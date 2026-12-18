@@ -94,12 +94,12 @@ iPhone Home Screen web apps, Safari ගේ storage එකෙන් **වෙන�
 
 ## OpenAI පත සහ placeholder එක
 
-පත සාදන්නේ app එක තුළින්මය: **Puter.js** හරහා **OpenAI ගේ image model** එකට ඡායාරූප දෙක සහ `js/imagegen.js` තුළ ඇති prompt එක යවා, සාදාගත් 3:4 පත ස්වයංක්‍රීයව පෙරදසුනට එකතු වේ. App එකේ API key එකක් තබා නැත; login flow එක Puter.js ම සකසයි.
+පත සාදන්නේ app එක තුළින්මය: **Puter.js** හරහා **OpenAI ගේ image model** එකට reference ඡායාරූපය (හෝ ඡායාරූප දෙක) සහ `js/imagegen.js` තුළ ඇති prompt එක යවා, සාදාගත් 3:4 පත ස්වයංක්‍රීයව පෙරදසුනට එකතු වේ. App එකේ API key එකක් තබා නැත; login flow එක Puter.js ම සකසයි.
 
-1. **ඡායාරූප දෙකක් (දෙකම අවශ්‍යයි):**
+1. **ඡායාරූප (අවම වශයෙන් එකක් අවශ්‍යයි; දෙකම දිය හැක):**
    - **Ref 1** · දායකයාගේ ඡායාරූපය
-   - **Ref 2** · පින්කමට හෝ ඉදිකිරීමට අදාළ ඡායාරූපය
-2. **`AI එකෙන් පත සාදන්න`** ඔබන විට, SDK එක (js.puter.com) පළමු වරට load වී, දෙකශ ඡායාරූප සමඟ prompt එක OpenAI එකට යයි.
+   - **Ref 2** · පින්කමට හෝ ඉදිකිරීමට අදාළ ඡායාරූපය (අවශ්‍ය නම් පමණි)
+2. **`AI එකෙන් පත සාදන්න`** ඔබන විට, SDK එක (js.puter.com) පළමු වරට load වී, එක් ඡායාරූපයක් (හෝ දෙකක්) සමඟ එයට ගැලපෙන prompt එක OpenAI එකට යයි.
    - **Model එක:** `gpt-image-2.6-flare` (වේගවත්, default), `gpt-image-2.6-sunburst` (වඩාත් සියුම් විස්තර / layout නිවැරදි), හෝ `gpt-image-2`. තேரීම පත සාදන කොටුවේ dropdown එකේ සුරැකේ.
    - **Quality:** පළමුව `xhigh` (print ගුණය). Model එක එය පිළිනොගත්තොත් `max` → `high` ලෙස ස්වයංක්‍රීයව අඩු වේ.
    - Prompt එක, ඡායාරූප ද, සබැඳිය යන්නේ Puter/OpenAI වෙත පමණි; app එකේ server එකක් නැත.
@@ -123,8 +123,8 @@ iPhone Home Screen web apps, Safari ගේ storage එකෙන් **වෙන�
 ### OpenAI image generation (`js/puter.js`, `js/imagegen.js`)
 
 - `js/puter.js` — Puter.js SDK එක **අවශ්‍ය වූ විට පමණක්** `https://js.puter.com/v2/` වලින් load කරයි (රූප සාදන පළමු අවස්ථාවේදී). SDK එක service worker එකේ cache වෙන්නේ නැත, එබැවින් එය සැමවිටම අලුත්ම අනුවාදයයි.
-- `js/imagegen.js` — `puter.ai.txt2img({ prompt, model, quality, ratio: { w: 3, h: 4 }, input_images: [ref1, ref2] })` අමතයි. `input_images` ලෙස යන්නේ **ඉහත ඡායාරූප දෙකම පමණි** (Ref 1 = දායකයා, Ref 2 = පිංකම).
-- Model id එකේ `openai:` prefix එකෙන් එය OpenAI වෙත යවනු ලැබේ. Prompt එක `BASE_PROMPT` තුළ ඇති අතර, එය prompt copy/upload/flow එකට නොවෙනස්වම යයි.
+- `js/imagegen.js` — `puter.ai.txt2img({ prompt, model, quality, ratio: { w: 3, h: 4 }, input_images: [ref1, ref2?] })` අමතයි. `input_images` ලෙස යන්නේ **එකතු කර ඇති ඡායාරූප පමණි** (අවම වශයෙන් එකක්; Ref 1 = දායකයා, Ref 2 = පිංකම — දෙකම දුන්නොත් දෙකම යයි).
+- Model id එකේ `openai:` prefix එකෙන් එය OpenAI වෙත යවනු ලැබේ. ඡායාරූප 2ක් දුන්නොත් `BASE_PROMPT` (මුල් prompt එක නොවෙනස්ව), එකක් දුන්නොත් `SINGLE_REF_PROMPT` යයි; දෙකම prompt copy/upload/flow එකට යයි.
 - දෝෂ: `moderation_flagged`, `upstream_failed`, `insufficient_funds` වැනි codes Sinhala පණිවිඩ බවට පත් වේ.
 - අවසන් පත **PNG**, **PDF (A4)**, **Print** හෝ **WhatsApp / share** මගින් බෙදාගැනීම දක්වාම උපාංගය තුළම සිදුවේ.
 
@@ -181,7 +181,7 @@ npx serve .
 | iPhone installed app එකේ නැවත activate ඉල්ලයි | App එක දැන් localStorage, `pnm_activation` cookie සහ IndexedDB යන තැනක verified පිටපත් තබයි. Safari තුළ activate කර පසුව install කළා නම්, Success/Install තිරයේ Transfer code එක installed app එකේ Transfer code කොටුවට paste කරන්න. පළමුව Home Screen එකට එකතු කර installed app එක තුළ activate කිරීම වඩාත්ම විශ්වාසදායකයි. |
 | PDF/PNG බාගත නොවේ | Browser downloads අවසර දෙන්න; private browsing එකෙන් බැහැර වන්න. |
 | පත සාදන්නේ නැති වී හෝ දෝෂයක් පෙන්වයි | Internet connection එක බලන්න (Puter.js SDK එක js.puter.com වලින් load වේ). Model dropdown එකෙන් `gpt-image-2.6-flare` හෝ `gpt-image-2` උත්සාහ කරන්න; Sinhala දෝෂ පණිවිඩය අනුව (limit / moderation / network) නැවත උත්සාහ කරන්න. |
-| ඡායාරූප දෙකම අවශ්‍ය යැයි කියයි | **Ref 1** (දායකයා) සහ **Ref 2** (පිංකම) දෙකම එකතු කරන්න; එකක් පමණක් ඇති විට පත සාදන්නේ නැත. |
+| ඡායාරූපයක් අවශ්‍ය යැයි කියයි | **Ref 1** (දායකයා) හෝ **Ref 2** (පිංකම) — අවම වශයෙන් එකක් එකතු කරන්න. දෙකම අවශ්‍ය නැත. |
 | Title එක දෙවරක් පෙනේ | Title එක පෙරදසුනේ ඇත්තේ එක් element එකක් ලෙසය; එය canvas එකේ අඳින්නේ නැත. පැරණි version එකක් නම් service worker cache එක refresh කරන්න (`sw.js` `CACHE_NAME` bump). |
 | පතේ හිස් තැන හඳුනාගැනීම වැරදියි | **පෙළ ස්ථානය සකසන්න** මගින් කොටුව අතින් තබා **සුරකින්න**. |
 

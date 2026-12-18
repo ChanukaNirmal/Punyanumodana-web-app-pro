@@ -4,8 +4,8 @@
  * It exposes the same `window.puter` shape the real SDK does:
  *   puter.env, puter.auth.getUser() / isSignedIn() / signIn(), puter.ai.txt2img()
  *
- * `window.__puterCalls` records every image request (so a test can check that
- * exactly two reference images, the model and the ratio were sent);
+ * `window.__puterCalls` records every image request (so a test can check the
+ * reference images, the model and the ratio that were sent);
  * `window.__puterState` steers the mock:
  *   signedIn (false), fail ({ message, code } | null), delay (ms), sheet (src)
  * The first `xhigh` request is refused once (to exercise the quality retry).

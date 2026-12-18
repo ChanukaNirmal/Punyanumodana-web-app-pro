@@ -54,10 +54,10 @@
         <div class="activation-intro">
           <p class="kicker">එක් වරක් සක්‍රීය කරන්න</p>
           <h2>ඔබගේ පුණ්‍යානුමෝදනා පත් <span>තත්පර කිහිපයකින්</span></h2>
-          <p class="intro-copy">ඡායාරූප 2ක් දී, දායකයාගේ නම හා දායකත්වය ලියන්න. "AI එකෙන් පත සාදන්න" ඔබන විට OpenAI GPT Image (Puter.js) මගින් සම්පූර්ණ පුණ්‍යානුමෝදනා පත සාදවා මෙතනට ගනී. පත PNG හෝ A4 PDF ලෙස සුරකින්න. පත් සෑදීම, PDF සහ සුරැකීම ඔබගේ උපාංගයේම සිදුවේ.</p>
+          <p class="intro-copy">ඡායාරූප 1ක් (අවශ්‍ය නම් 2ක්) දී, දායකයාගේ නම හා දායකත්වය ලියන්න. "AI එකෙන් පත සාදන්න" ඔබන විට OpenAI GPT Image (Puter.js) මගින් සම්පූර්ණ පුණ්‍යානුමෝදනා පත සාදවා මෙතනට ගනී. පත PNG හෝ A4 PDF ලෙස සුරකින්න. පත් සෑදීම, PDF සහ සුරැකීම ඔබගේ උපාංගයේම සිදුවේ.</p>
           <ul class="feature-list">
             <li><span class="feature-check">✓</span><span>API key අවශ්‍ය නැත · Puter.js හරහා නොමිලේ OpenAI</span></li>
-            <li><span class="feature-check">✓</span><span>ඡායාරූප 2කින් (දායකයා + පිංකම) OpenAI සාදන ලස්සන පතක්</span></li>
+            <li><span class="feature-check">✓</span><span>ඡායාරූප 1කින් (අවශ්‍ය නම් 2කින්) OpenAI සාදන ලස්සන පතක්</span></li>
             <li><span class="feature-check">✓</span><span>පුණ්‍යානුමෝදනා title එක ඇදගෙන, ලොකු/කුඩා කර ඕනෑම තැනකට තබන්න</span></li>
             <li><span class="feature-check">✓</span><span>WhatsApp, Print, PNG සහ PDF</span></li>
           </ul>
@@ -118,7 +118,7 @@
           <div>
             <p class="kicker">පුණ්‍යානුමෝදනා පත</p>
             <h2>අලුත් පත් සාදන්න</h2>
-            <p class="intro-copy">මාතෘකාව ලියා, ඡායාරූප 2ක් එක් කර, ඔබේම පුණ්‍යානුමෝදනා template එකක් සකසන්න.</p>
+            <p class="intro-copy">මාතෘකාව ලියා, ඡායාරූපයක් (අවශ්‍ය නම් 2ක්) එක් කර, ඔබේම පුණ්‍යානුමෝදනා template එකක් සකසන්න.</p>
           </div>
           <span class="status-pill"><span></span><span id="statusText">නොමිලේ</span></span>
         </div>
@@ -136,17 +136,17 @@
             <div class="card-heading">
               <div>
                 <p class="eyebrow">02 · ඡායාරූප</p>
-                <h3>OpenAI ට යවන reference ඡායාරූප 2</h3>
+                <h3>OpenAI ට යවන reference ඡායාරූප</h3>
               </div>
-              <span id="photoCount" class="meta-label">0 / 2 අවශ්‍ය</span>
+              <span id="photoCount" class="meta-label">0 / 2 ඡායාරූප</span>
             </div>
-            <p class="card-copy">මේ ඡායාරූප දෙක (Ref 1 · දායකයාගේ, Ref 2 · පිංකමේ) හා ඔබේ විස්තර OpenAI GPT Image ට යවා, ඒවාට ගැලපෙන ලස්සන පුණ්‍යානුමෝදනා template එකක් සාදවා ගනී. ඡායාරූප ඔබගේ උපාංගයේම තබා ගැනේ; සාදන විට පමණක් Puter.js හරහා OpenAI ට යයි.</p>
+            <p class="card-copy"><b>අවම වශයෙන් එක් ඡායාරූපයක් අවශ්‍යයි.</b> මේ ඡායාරූපවලින් එකක් හෝ දෙකම (Ref 1 · දායකයාගේ, Ref 2 · පිංකමේ) හා ඔබේ විස්තර OpenAI GPT Image ට යවා, ඒවාට ගැලපෙන ලස්සන පුණ්‍යානුමෝදනා template එකක් සාදවා ගනී. ඡායාරූප ඔබගේ උපාංගයේම තබා ගැනේ; සාදන විට පමණක් Puter.js හරහා OpenAI ට යයි.</p>
             <div class="ref-grid">
               <div class="ref-slot" data-slot="donor">
                 <span class="ref-badge">Ref 1</span>
                 <div class="ref-thumb" id="donorThumb"><span aria-hidden="true">☸</span></div>
                 <p class="ref-title">දායකයාගේ ඡායාරූපය</p>
-                <p class="ref-note">අවශ්‍යයි</p>
+                <p class="ref-note">අවශ්‍යයි (හෝ Ref 2)</p>
                 <div class="button-row">
                   <button class="btn btn-quiet btn-small ref-pick" data-slot="donor" type="button">ඡායාරූපය එක් කරන්න</button>
                   <button class="btn btn-quiet btn-small ref-clear" data-slot="donor" type="button" hidden>ඉවත් කරන්න</button>
@@ -156,7 +156,7 @@
                 <span class="ref-badge">Ref 2</span>
                 <div class="ref-thumb" id="primaryThumb"><span aria-hidden="true">☸</span></div>
                 <p class="ref-title">පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපය</p>
-                <p class="ref-note">අවශ්‍යයි</p>
+                <p class="ref-note">අවශ්‍ය නම් පමණි</p>
                 <div class="button-row">
                   <button class="btn btn-quiet btn-small ref-pick" data-slot="primary" type="button">ඡායාරූපය එක් කරන්න</button>
                   <button class="btn btn-quiet btn-small ref-clear" data-slot="primary" type="button" hidden>ඉවත් කරන්න</button>
@@ -175,10 +175,10 @@
                 </div>
                 <span id="templateName" class="meta-label">පතක් නැත</span>
               </div>
-              <p class="card-copy">ඡායාරූප 2 හා විස්තර දී <b>"AI එකෙන් පත සාදන්න"</b> ඔබන්න. සම්පූර්ණ prompt එක හා reference ඡායාරූප දෙක OpenAI GPT Image ට (<b>Puter.js</b> හරහා, API key නැතිව) යවා, එය සාදන පුණ්‍යානුමෝදනා පත <b>ස්වයංක්‍රීයව</b> මේ පෙරදසුනට ගෙන එයි.</p>
+              <p class="card-copy">ඡායාරූපය (1ක් හෝ 2ක්) හා විස්තර දී <b>"AI එකෙන් පත සාදන්න"</b> ඔබන්න. සම්පූර්ණ prompt එක හා reference ඡායාරූපය (අවශ්‍ය නම් දෙකම) OpenAI GPT Image ට (<b>Puter.js</b> හරහා, API key නැතිව) යවා, එය සාදන පුණ්‍යානුමෝදනා පත <b>ස්වයංක්‍රීයව</b> මේ පෙරදසුනට ගෙන එයි.</p>
 
               <div class="auto-steps" aria-hidden="true">
-                <span class="auto-step"><b>1</b>Ref 2 ඡායාරූප දෙක</span>
+                <span class="auto-step"><b>1</b>ඡායාරූපය (අවම 1ක්)</span>
                 <i class="auto-link"></i>
                 <span class="auto-step"><b>2</b>OpenAI</span>
                 <i class="auto-link"></i>
