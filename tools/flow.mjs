@@ -62,8 +62,8 @@ try {
     return true;
   })()`);
 
-  // Both references are required: the donor's photo (slot 1) and the
-  // pinkama/construction's (slot 2).
+  // Only one reference is required (the second photo is optional), so the
+  // donor's photo alone must make the photo card ready.
   await page.evaluate(`(async () => {
     const input = document.getElementById('refInput');
     const blob = await fetch('tools/out/ref.png').then((r) => r.blob());
@@ -76,7 +76,6 @@ try {
       await new Promise((r) => setTimeout(r, 300));
     };
     await pick('donor');
-    await pick('primary');
     return true;
   })()`);
   await page.waitFor("document.getElementById('refsCard').classList.contains('is-ready')", 20000);

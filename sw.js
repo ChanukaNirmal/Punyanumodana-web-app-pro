@@ -1,5 +1,5 @@
 /* Offline shell for the Punyanumodana web app. No backend, no analytics. */
-const CACHE_NAME = "punyanumodana-web-v1.8.0";
+const CACHE_NAME = "punyanumodana-web-v1.9.0";
 const SHELL = [
   "./",
   "./index.html",

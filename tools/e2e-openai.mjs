@@ -6,9 +6,10 @@
  * The SDK request is intercepted and answered by tools/mock-puter.mjs, which is
  * reached through the app's own loader (js/puter.js adds the CDN script tag, the
  * fetch for it is fulfilled with the mock). That means the app's real code path
- * is exercised: lazily loading the SDK, sending exactly two reference images,
- * the model and the 3:4 ratio, surviving a rejected quality tier, decoding the
- * result, the title drag / corner resize / slider, then PNG, PDF and print.
+ * is exercised: lazily loading the SDK, requiring at least one reference image
+ * (one is enough, the second is optional), the model and the 3:4 ratio,
+ * surviving a rejected quality tier, decoding the result, the title drag /
+ * corner resize / slider, then PNG, PDF and print.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -129,11 +130,21 @@ try {
       throw error;
     }
   };
+  // No reference yet: the design button must refuse and point at the photos card.
+  await page.evaluate("document.getElementById('designBtn').click()");
+  await sleep(200);
+  check("generation is refused without any reference image",
+    await page.evaluate("!document.getElementById('refError').hidden && document.getElementById('refsCard').classList.contains('has-error')"),
+    await page.evaluate("document.getElementById('refError').textContent"));
+  check("no image request was sent without a reference",
+    await page.evaluate("(!window.__puterCalls) || window.__puterCalls.length === 0"));
+
   const donorPhoto = join(root, "tools", "out", "ref.png");
+  // One reference is enough: only Ref 1 is attached, Ref 2 stays empty.
   await pick("donor", donorPhoto);
-  await pick("primary", donorPhoto);
-  check("two reference slots filled", await page.evaluate("document.querySelectorAll('.ref-slot.is-filled').length === 2"));
-  check("counter reads 2 / 2", (await page.evaluate("document.getElementById('photoCount').textContent")).startsWith("2 / 2"));
+  check("one reference slot filled", await page.evaluate("document.querySelectorAll('.ref-slot.is-filled').length === 1"));
+  check("counter reads 1 / 2", (await page.evaluate("document.getElementById('photoCount').textContent")).startsWith("1 / 2"));
+  check("card is ready with one reference", await page.evaluate("document.getElementById('refsCard').classList.contains('is-ready')"));
 
   // The SDK was intercepted above, so the app's own idle warm-up already
   // installed the mock; it must be the same global the generate click uses.
@@ -172,11 +183,21 @@ try {
   check("two txt2img calls (xhigh retried at max)", calls.length === 2);
   check("first tier xhigh, then max", calls[0].quality === "xhigh" && calls[1].quality === "max");
   check("OpenAI model + 3:4 ratio", calls[1].model === "openai:gpt-image-2.6-flare" && calls[1].ratio.w === 3 && calls[1].ratio.h === 4);
-  check("exactly two input images", calls[1].inputImages.length === 2, JSON.stringify(calls[1].inputImages));
-  check("reference order: donor then pinkama", /^ref-1-donor\./.test(calls[1].inputImages[0].name) && /^ref-2-pinkama\./.test(calls[1].inputImages[1].name), calls[1].inputImages.map((i) => i.name).join(", "));
+  check("exactly one input image sent", calls[1].inputImages.length === 1, JSON.stringify(calls[1].inputImages));
+  check("single reference keeps its donor name", /^ref-1-donor\./.test(calls[1].inputImages[0].name), calls[1].inputImages.map((i) => i.name).join(", "));
   const previewPrompt = await page.evaluate("document.getElementById('promptPreview').textContent");
-  check("prompt sent verbatim (two references)", calls[1].prompt.startsWith("Create a premium") &&
-    calls[1].prompt === previewPrompt.slice(0, 40) && previewPrompt.includes("exactly 2 images"));
+  const sentPrompt = await page.evaluate("window.__puterCalls[1].prompt");
+  check("single-reference prompt sent verbatim", sentPrompt.startsWith("Create a premium") &&
+    sentPrompt === previewPrompt && previewPrompt.includes("exactly 1 image"));
+
+  // Adding the optional second reference switches the preview to the
+  // two-reference brief; it stays optional, so nothing is required again.
+  await pick("primary", donorPhoto);
+  check("two reference slots filled when optional photo added", await page.evaluate("document.querySelectorAll('.ref-slot.is-filled').length === 2"));
+  check("counter reads 2 / 2", (await page.evaluate("document.getElementById('photoCount').textContent")).startsWith("2 / 2"));
+  const twoPrompt = await page.evaluate("document.getElementById('promptPreview').textContent");
+  check("two-reference preview prompt restored", twoPrompt.includes("exactly 2 images") &&
+    (await page.evaluate("document.getElementById('promptMeta').textContent")).includes("reference 2/2"));
 
   await page.evaluate("document.getElementById('templateStage').scrollIntoView({ block: 'center' })");
   await sleep(800);

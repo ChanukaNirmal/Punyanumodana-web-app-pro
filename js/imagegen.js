@@ -2,16 +2,17 @@
  * The design brief sent to the OpenAI GPT Image model through Puter.js, and
  * the call that runs it.
  *
- * Two reference images are used:
+ * At least one reference image is required; a second one is optional:
  *
  *   Ref 1 - the donor's photograph.
  *   Ref 2 - the photograph of the meritorious activity (Pinkama) or the
  *           construction project.
  *
- * Both are handed to `puter.ai.txt2img()` as `input_images`, so GPT Image keeps
- * the real people and the real temple/construction work instead of inventing
- * them. The app only types the blessing paragraph into the empty placeholder
- * the artwork reserves; nothing is painted by the browser.
+ * The filled references are handed to `puter.ai.txt2img()` as `input_images`
+ * and the prompt is chosen to match their count (one or two), so GPT Image
+ * keeps the real people and the real temple/construction work instead of
+ * inventing them. The app only types the blessing paragraph into the empty
+ * placeholder the artwork reserves; nothing is painted by the browser.
  */
 
 import { loadPuter, puterSignIn, puterUser, PuterError } from "./puter.js";
@@ -40,9 +41,17 @@ export function isKnownModel(id) {
   return IMAGE_MODELS.some((item) => item.id === id);
 }
 
-/** The prompt the user supplied, kept verbatim except for the photo count. */
-export const BASE_PROMPT = [
-  "Create a premium, elegant, visually stunning Sri Lankan Buddhist Punyunumodana Appreciation Artwork using both uploaded reference images (exactly 2 images).",
+/**
+ * The prompt the user supplied. The two-reference wording is kept verbatim
+ * for the two-image case; the single-reference variant only adapts the lines
+ * that talk about how many photographs are uploaded.
+ */
+function composeBasePrompt(referenceCount) {
+  const two = referenceCount >= 2;
+  return [
+  two
+    ? "Create a premium, elegant, visually stunning Sri Lankan Buddhist Punyunumodana Appreciation Artwork using both uploaded reference images (exactly 2 images)."
+    : "Create a premium, elegant, visually stunning Sri Lankan Buddhist Punyunumodana Appreciation Artwork using the uploaded reference image (exactly 1 image).",
   "",
   "**MAIN OBJECTIVE**",
   "",
@@ -52,20 +61,36 @@ export const BASE_PROMPT = [
   "",
   "### 1. Reference Image Integration",
   "",
-  "Carefully examine both uploaded reference images and identify:",
-  "",
-  "- Reference Image 1: the donor's photograph.",
-  "- Reference Image 2: the photograph representing the relevant meritorious activity (Pinkama), temple, religious event, or construction project.",
-  "",
-  "Use the actual photographs from the uploaded references. Do not replace the donor or the event photographs with AI-generated alternatives.",
-  "",
-  "Integrate the donor's photograph and the Pinkama-related photograph beautifully into the composition.",
-  "",
-  "Both photographs should be displayed prominently, with large and visually meaningful placements. Do not make them too small or hide important details.",
-  "",
-  "Use elegant photographic frames, subtle golden borders, soft lighting, and sophisticated composition.",
-  "",
-  "Preserve the original identity, facial features, and appearance of the donor.",
+  ...(two ? [
+    "Carefully examine both uploaded reference images and identify:",
+    "",
+    "- Reference Image 1: the donor's photograph.",
+    "- Reference Image 2: the photograph representing the relevant meritorious activity (Pinkama), temple, religious event, or construction project.",
+    "",
+    "Use the actual photographs from the uploaded references. Do not replace the donor or the event photographs with AI-generated alternatives.",
+    "",
+    "Integrate the donor's photograph and the Pinkama-related photograph beautifully into the composition.",
+    "",
+    "Both photographs should be displayed prominently, with large and visually meaningful placements. Do not make them too small or hide important details.",
+    "",
+    "Use elegant photographic frames, subtle golden borders, soft lighting, and sophisticated composition.",
+    "",
+    "Preserve the original identity, facial features, and appearance of the donor."
+  ] : [
+    "Carefully examine the uploaded reference image and identify what it shows:",
+    "",
+    "- It may be the donor's photograph, or the photograph representing the relevant meritorious activity (Pinkama), temple, religious event, or construction project.",
+    "",
+    "Use the actual photograph from the uploaded reference. Do not replace the donor or the event photograph with an AI-generated alternative.",
+    "",
+    "Integrate the uploaded photograph beautifully into the composition.",
+    "",
+    "The photograph should be displayed prominently, with a large and visually meaningful placement. Do not make it too small or hide important details.",
+    "",
+    "Use an elegant photographic frame, subtle golden border, soft lighting, and sophisticated composition.",
+    "",
+    "Preserve the original identity, facial features, and appearance of any person shown in the photograph."
+  ]),
   "",
   "Do not add, copy, or invent any other photograph, portrait, or reference image.",
   "",
@@ -133,11 +158,17 @@ export const BASE_PROMPT = [
   "A very large appreciation message placeholder occupying at least 50% of the total artwork.",
   "",
   "PHOTOGRAPHIC SECTION:",
-  "Integrate the donor's actual photograph and the Pinkama-related photograph in prominent, aesthetically balanced positions. They can be positioned side by side, in elegant photographic frames, or incorporated into the upper and lower decorative sections depending on the reference images.",
+  two
+    ? "Integrate the donor's actual photograph and the Pinkama-related photograph in prominent, aesthetically balanced positions. They can be positioned side by side, in elegant photographic frames, or incorporated into the upper and lower decorative sections depending on the reference images."
+    : "Integrate the uploaded reference photograph in a prominent, aesthetically balanced position. It can be placed in an elegant photographic frame or incorporated into the upper or lower decorative section depending on the reference image.",
   "",
-  "The photographs must be large enough to be clearly recognizable and visually meaningful.",
+  two
+    ? "The photographs must be large enough to be clearly recognizable and visually meaningful."
+    : "The photograph must be large enough to be clearly recognizable and visually meaningful.",
   "",
-  "Ensure that the photographs do not reduce the size of the main appreciation text placeholder.",
+  two
+    ? "Ensure that the photographs do not reduce the size of the main appreciation text placeholder."
+    : "Ensure that the photograph does not reduce the size of the main appreciation text placeholder.",
   "",
   "### 6. Design Quality",
   "",
@@ -178,20 +209,29 @@ export const BASE_PROMPT = [
   "",
   "**FINAL INSTRUCTION:**",
   "",
-  "Generate ONLY the finished visual artwork with the donor's actual photograph, the actual Pinkama-related photograph, the large empty Sinhala heading area, and the spacious appreciation-message placeholder.",
+  two
+    ? "Generate ONLY the finished visual artwork with the donor's actual photograph, the actual Pinkama-related photograph, the large empty Sinhala heading area, and the spacious appreciation-message placeholder."
+    : "Generate ONLY the finished visual artwork with the uploaded actual photograph, the large empty Sinhala heading area, and the spacious appreciation-message placeholder.",
   "",
   "Do not generate any written Sinhala or English text.",
   "",
   "The final result must look like a premium, professionally art-directed Sri Lankan Buddhist Punyanumodana appreciation certificate, with at least half of the artwork reserved as a beautiful, spacious, completely empty area for adding the appreciation message later."
-].join("\n");
+  ].join("\n");
+}
+
+/** Two-reference prompt (verbatim original brief). */
+export const BASE_PROMPT = composeBasePrompt(2);
+
+/** Single-reference prompt, used when only one photo is attached. */
+export const SINGLE_REF_PROMPT = composeBasePrompt(1);
 
 /**
- * The full brief for the image model: the user's prompt, verbatim and nothing
- * else. It already tells the model to write no text, so no date, style or
- * hand-off line is appended.
+ * The full brief for the image model, chosen by how many reference photos are
+ * attached (one or two). It already tells the model to write no text, so no
+ * date, style or hand-off line is appended.
  */
-export function buildPrompt() {
-  return BASE_PROMPT;
+export function buildPrompt(referenceCount = 1) {
+  return Number(referenceCount) >= 2 ? BASE_PROMPT : SINGLE_REF_PROMPT;
 }
 
 /* ------------------------------------------------------------------ */
@@ -235,7 +275,7 @@ function generationError(error) {
   } else if (blob.includes("401") || blob.includes("unauthor") || blob.includes("sign in") || blob.includes("sign-in")) {
     message = "Puter sign-in එකක් අවශ්‍යයි. \"Puter එකට sign in\" ඔබා නැවත උත්සාහ කරන්න.";
   } else if (blob.includes("input") || blob.includes("image") || blob.includes("file")) {
-    message = "ඡායාරූප දෙක GPT Image ට යැවිය නොහැකි විය. ඒවා නැවත එක් කර උත්සාහ කරන්න.";
+    message = "ඡායාරූපය GPT Image ට යැවිය නොහැකි විය. එය නැවත එක් කර උත්සාහ කරන්න.";
   } else {
     message = "GPT Image පත සෑදීමේ දෝෂයක්: " + (info.text || "unknown");
   }
@@ -247,7 +287,7 @@ function generationError(error) {
  *
  * @param {object} options
  * @param {string} options.prompt        the brief (buildPrompt)
- * @param {File[]} options.inputImages   exactly two photos: donor, then Pinkama
+ * @param {File[]} options.inputImages   one or two photos: donor and/or Pinkama
  * @param {string} [options.model]       one of IMAGE_MODELS
  * @param {(message:string) => void} [options.onStart] called before the request
  * @returns {Promise<{image: HTMLImageElement, src: string, width: number, height: number, model: string}>}
@@ -257,8 +297,9 @@ export async function generateArtwork({ prompt, inputImages = [], model = DEFAUL
     throw new PuterError("prompt", "Prompt එක හිස්ය.");
   }
   if (!inputImages.length) {
-    throw new PuterError("images", "ඡායාරූප දෙක අවශ්‍යයි (ධායකයා + පිංකම).");
+    throw new PuterError("images", "අවම වශයෙන් එක් ඡායාරූපයක් අවශ්‍යයි (දායකයාගේ හෝ පිංකමේ).");
   }
+  const photoLabel = inputImages.length > 1 ? "ඡායාරූප " + inputImages.length : "ඡායාරූපය";
   const puter = await loadPuter();
   if (!puter.ai || typeof puter.ai.txt2img !== "function") {
     throw new PuterError("sdk", "Puter.js SDK එකේ txt2img නොමැත. Page එක reload කර නැවත උත්සාහ කරන්න.");
@@ -269,7 +310,7 @@ export async function generateArtwork({ prompt, inputImages = [], model = DEFAUL
   if (!await puterUser()) {
     if (onStart) onStart("Puter sign-in window එකේ sign in වෙන්න...");
     await puterSignIn();
-    if (onStart) onStart("Sign in සාර්ථකයි. ඡායාරූප දෙක OpenAI ට යවමින්...");
+    if (onStart) onStart("Sign in සාර්ථකයි. " + photoLabel + " OpenAI ට යවමින්...");
   }
 
   let lastError = null;
@@ -277,7 +318,7 @@ export async function generateArtwork({ prompt, inputImages = [], model = DEFAUL
     const quality = PRECISE_QUALITIES[attempt];
     if (onStart) {
       onStart(attempt === 0
-        ? "OpenAI GPT Image ඡායාරූප දෙක සමඟ පත සාදමින්..."
+        ? "OpenAI GPT Image " + photoLabel + " සමඟ පත සාදමින්..."
         : "මෙම quality tier එක නොමැති නිසා lower quality එකකින් නැවත උත්සාහ කරමින්...");
     }
     try {

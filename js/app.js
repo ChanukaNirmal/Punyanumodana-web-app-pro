@@ -92,11 +92,13 @@ import { buildReceiptText, donationExamples } from "./text.js";
 const $ = (id) => document.getElementById(id);
 
 /**
- * The two references OpenAI is given: Ref 1 the donor's photo, Ref 2 the
- * photo of the Pinkama / construction. The order matters: it is the order in
- * the prompt (and so the order GPT Image sees them).
+ * The reference photos: Ref 1 the donor's photo, Ref 2 the photo of the
+ * Pinkama / construction. The order matters: it is the order in the prompt
+ * (and so the order GPT Image sees them). Only one reference is required;
+ * the second is optional.
  */
 const REF_SLOTS = ["donor", "primary"];
+const REQUIRED_REFERENCES = 1;
 
 /** The GPT Image sheet is drawn in 3:4 portrait; the stage falls back to it. */
 const SHEET_ASPECT = 3 / 4;
@@ -946,15 +948,22 @@ async function clearReference(slot) {
   await clearReferencePhoto(slot);
 }
 
-function updatePhotoCount() {
-  const count = REF_SLOTS.filter((slot) => state.refs[slot]).length;
-  $("photoCount").textContent = count + " / " + REF_SLOTS.length + " ඡායාරූප";
-  $("refsCard").classList.toggle("is-ready", count === REF_SLOTS.length);
+function filledReferenceCount() {
+  return REF_SLOTS.filter((slot) => state.refs[slot]).length;
 }
 
-/** Both references are required: GPT Image is given exactly these two. */
+function updatePhotoCount() {
+  const count = filledReferenceCount();
+  $("photoCount").textContent = count + " / " + REF_SLOTS.length + " ඡායාරූප";
+  $("refsCard").classList.toggle("is-ready", count >= REQUIRED_REFERENCES);
+}
+
+/**
+ * At least one reference is required (either slot). The second photo is
+ * optional and is sent along when present.
+ */
 function missingReferences() {
-  return REF_SLOTS.filter((slot) => !state.refs[slot]);
+  return filledReferenceCount() >= REQUIRED_REFERENCES ? [] : REF_SLOTS.slice();
 }
 
 let activeRefSlot = "donor";
@@ -1045,13 +1054,13 @@ function currentEventDate() {
 }
 
 function currentPrompt() {
-  return buildPrompt();
+  return buildPrompt(filledReferenceCount());
 }
 
 function refreshPromptPreview() {
   const prompt = currentPrompt();
   $("promptPreview").textContent = prompt;
-  const photos = REF_SLOTS.filter((slot) => state.refs[slot]).length;
+  const photos = filledReferenceCount();
   $("promptMeta").textContent = prompt.length + " අකුරු · reference " + photos + "/" + REF_SLOTS.length;
   const dateHint = $("eventDateHint");
   if (dateHint) {
@@ -1071,10 +1080,10 @@ async function copyPrompt() {
 /* ------------------------------------------------------------------ */
 
 /**
- * Send the brief and the two reference photos to OpenAI GPT Image through
- * Puter.js, then take the sheet it paints straight into the preview. If
- * generation fails the exact prompt is kept locally, so a sheet can still be
- * finished elsewhere and pasted/uploaded.
+ * Send the brief and the attached reference photo(s) to OpenAI GPT Image
+ * through Puter.js, then take the sheet it paints straight into the preview.
+ * If generation fails the exact prompt is kept locally, so a sheet can still
+ * be finished elsewhere and pasted/uploaded.
  */
 async function designTemplate() {
   if (state.designing) return null;
@@ -1107,10 +1116,11 @@ async function designTemplate() {
   }
 
   const prompt = currentPrompt();
+  const photoCount = filledReferenceCount();
   const request = {
     prompt,
     eventDate: currentEventDate(),
-    images: REF_SLOTS.filter((slot) => state.refs[slot]).length,
+    images: photoCount,
     model: state.imageModel,
     browser: navigator.userAgent
   };
@@ -1123,7 +1133,7 @@ async function designTemplate() {
     setDesignStatus("OpenAI GPT Image පත සාදමින්... (" + seconds + "s) · තත්පර 15–60ක් ගත විය හැක.", "info");
   }, 1000);
   try {
-    setDesignStatus("Puter.js මගින් reference ඡායාරූප 2 OpenAI ට යවමින්...", "info");
+    setDesignStatus("Puter.js මගින් reference ඡායාරූප " + photoCount + " OpenAI ට යවමින්...", "info");
     const result = await generateArtwork({
       prompt,
       inputImages: referenceFiles(),
@@ -1158,9 +1168,9 @@ async function designTemplate() {
 }
 
 /**
- * The two references, in prompt order: donor first, Pinkama second. They are
- * passed to Puter as real File objects, which `puter.ai.txt2img()` accepts as
- * `input_images`.
+ * The attached references, in prompt order: donor first, Pinkama second. One
+ * or both may be present. They are passed to Puter as real File objects, which
+ * `puter.ai.txt2img()` accepts as `input_images`.
  */
 function referenceFiles() {
   const names = { donor: "ref-1-donor", primary: "ref-2-pinkama" };
@@ -1177,10 +1187,7 @@ function referenceFiles() {
 function showReferenceError() {
   const missing = missingReferences();
   if (!missing.length) return false;
-  const labels = missing.map((slot) => slot === "donor"
-    ? "Ref 1 · දායකයාගේ ඡායාරූපය"
-    : "Ref 2 · පින්කමට / ඉදිකිරීමට අදාළ ඡායාරූපය");
-  $("refError").textContent = labels.join(" හා ") + " අවශ්‍යයි.";
+  $("refError").textContent = "අවම වශයෙන් එක් ඡායාරූපයක් අවශ්‍යයි · Ref 1 (දායකයාගේ) හෝ Ref 2 (පින්කමට / ඉදිකිරීමට අදාළ).";
   $("refError").hidden = false;
   $("refsCard").classList.add("has-error");
   return true;
