@@ -621,7 +621,7 @@ function applyManualMode() {
   const manualField = $("manualFullField");
   if (manualField) manualField.hidden = !on;
 
-  for (const id of ["donorName", "donation", "eventDate"]) {
+  for (const id of ["eventTopic", "donorName", "donation", "eventDate"]) {
     const input = $(id);
     if (input) input.disabled = on;
   }
@@ -906,6 +906,9 @@ function updateInstallButton() {
 /* ------------------------------------------------------------------ */
 
 function currentTopic() {
+  // In whole-paragraph manual mode the topic field is disabled and the user's
+  // typed paragraph is the whole text, so the automatic heading is not used.
+  if (manualModeOn()) return "";
   return $("eventTopic").value.replace(/\s+/g, " ").trim();
 }
 
@@ -1133,7 +1136,7 @@ function validateDesignInputs() {
   const name = $("donorName").value.trim();
   const donation = $("donation").value.trim();
   let valid = true;
-  if (!topic) {
+  if (!manualMode && !topic) {
     setFieldError("eventTopic", "topicError", "පින්කම / ඉදිකිරීමේ මාතෘකාව ඇතුළත් කරන්න.");
     valid = false;
   }
@@ -1151,11 +1154,12 @@ function validateDesignInputs() {
   }
   if (!valid) {
     const noPhoto = missingReferences().length > 0;
+    const topicMissing = !manualMode && !topic;
     const nameMissing = !manualMode && !name;
     const donationMissing = !manualMode && !donation;
-    const target = noPhoto ? $("refsCard") : !topic ? $("eventTopic") : nameMissing ? $("donorName") : donationMissing ? $("donation") : $("donorName");
+    const target = noPhoto ? $("refsCard") : topicMissing ? $("eventTopic") : nameMissing ? $("donorName") : donationMissing ? $("donation") : $("eventTopic");
     target.scrollIntoView({ behavior: "smooth", block: "center" });
-    const focusTarget = noPhoto ? null : !topic ? $("eventTopic") : nameMissing ? $("donorName") : donationMissing ? $("donation") : null;
+    const focusTarget = noPhoto ? null : topicMissing ? $("eventTopic") : nameMissing ? $("donorName") : donationMissing ? $("donation") : null;
     if (focusTarget) focusTarget.focus({ preventScroll: true });
   }
   return valid;
@@ -2218,7 +2222,7 @@ async function onGenerate(event) {
   const manual = $("manualParagraph").value.trim();
   const manualFull = $("manualFullParagraph").value.trim();
   let valid = true;
-  if (!topic) {
+  if (!manualMode && !topic) {
     setFieldError("eventTopic", "topicError", "පින්කම හෝ ඉදිකිරීමේ මාතෘකාව ඇතුළත් කරන්න.");
     $("eventTopic").setAttribute("aria-invalid", "true");
     valid = false;
@@ -2248,14 +2252,15 @@ async function onGenerate(event) {
     }
   }
   if (!valid) {
-    const target = !topic ? $("eventTopic")
+    const topicMissing = !manualMode && !topic;
+    const target = topicMissing ? $("eventTopic")
       : refsMissing ? $("refsCard")
       : manualMode ? $("manualFullParagraph")
       : !name ? $("donorName")
       : !donation ? $("donation")
       : $("genderMale");
     if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
-    const focusTarget = !topic ? $("eventTopic")
+    const focusTarget = topicMissing ? $("eventTopic")
       : manualMode ? $("manualFullParagraph")
       : !name ? $("donorName")
       : !donation ? $("donation")
@@ -2264,7 +2269,8 @@ async function onGenerate(event) {
     return;
   }
   await proceedGenerate({
-    topic, name, donation, female,
+    topic: manualMode ? "" : topic,
+    name, donation, female,
     child: manualMode ? false : child,
     manual: manualMode ? "" : manual,
     manualMode,
@@ -2309,7 +2315,7 @@ async function renderPoster({ topic, name, donation, female, child, manual, manu
     const rendered = renderReceipt(state.sheet, state.region, text, null, {
       header: false,
       ai: true,
-      align: state.align,
+      align: manualMode ? "middle" : state.align,
       alternate: state.alternate,
       // The topic heading lives at the top of the placeholder; the blessing
       // starts underneath it.

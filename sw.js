@@ -1,5 +1,5 @@
 /* Offline shell for the Punyanumodana web app. No backend, no analytics. */
-const CACHE_NAME = "punyanumodana-web-v3.0.0";
+const CACHE_NAME = "punyanumodana-web-v3.1.0";
 /** Holds a poster shared into the app from ChatGPT until the page picks it up. */
 const SHARED_CACHE = "pnm-shared";
 const SHELL = [

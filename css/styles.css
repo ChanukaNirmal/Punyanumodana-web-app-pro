@@ -706,8 +706,8 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .manual-paragraph-field textarea[aria-invalid="true"] { border-color: var(--danger); }
 .manual-paragraph-field .topic-heading { margin-bottom: 8px; }
 .manual-paragraph-field .hint { margin: 7px 0 0; }
-.form-grid.has-manual-disabled > .field:not(.topic-field) { opacity: 0.45; }
-input:disabled, textarea:disabled { opacity: 0.55; cursor: not-allowed; }
+.form-grid.has-manual-disabled > .field { opacity: 0.6; }
+input:disabled, textarea:disabled { opacity: 0.8; cursor: not-allowed; }
 .restore-box {
   margin: 16px 0 4px;
   padding: 12px 14px;
