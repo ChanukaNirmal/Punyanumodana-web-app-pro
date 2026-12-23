@@ -519,6 +519,13 @@ function setupStaticEvents() {
   $("editBtn").addEventListener("click", editReceipt);
   $("headerInstallBtn").addEventListener("click", showInstallGuide);
   $("manualParagraph").addEventListener("input", updateManualCount);
+  $("manualMode").addEventListener("change", applyManualMode);
+  $("manualFullParagraph").addEventListener("input", () => {
+    updateManualFullCount();
+    $("manualParagraphError").hidden = true;
+    $("manualFullParagraph").removeAttribute("aria-invalid");
+    $("manualFullField").classList.remove("has-error");
+  });
   $("includePirith").addEventListener("change", () => {
     updatePirithOption();
     schedulePdfRefresh();
@@ -533,6 +540,7 @@ function setupStaticEvents() {
   });
   updatePirithOption();
   updateDharmaOption();
+  applyManualMode();
   window.addEventListener("online", updateNetworkBadge);
   window.addEventListener("offline", updateNetworkBadge);
   updateNetworkBadge();
@@ -589,6 +597,62 @@ function populateDonationHelp() {
 function updateManualCount() {
   const value = $("manualParagraph").value;
   $("manualCount").textContent = value.length + " / 1400";
+}
+
+function manualModeOn() {
+  return Boolean($("manualMode") && $("manualMode").checked);
+}
+
+function updateManualFullCount() {
+  const field = $("manualFullParagraph");
+  const counter = $("manualFullCount");
+  if (!field || !counter) return;
+  counter.textContent = field.value.length + " / 2000";
+}
+
+/**
+ * Manual paragraph mode: the whole Punyanumodana paragraph is typed by hand,
+ * so every donor detail that feeds the automatic wording is disabled (and the
+ * optional extra-message card, which only appends to the automatic wording,
+ * is hidden). Switching back restores the fields with their values intact.
+ */
+function applyManualMode() {
+  const on = manualModeOn();
+  const manualField = $("manualFullField");
+  if (manualField) manualField.hidden = !on;
+
+  for (const id of ["donorName", "donation", "eventDate"]) {
+    const input = $(id);
+    if (input) input.disabled = on;
+  }
+  document.querySelectorAll("input[name=gender], input[name=age]").forEach((input) => {
+    input.disabled = on;
+  });
+
+  const extraCard = $("manualCard");
+  if (extraCard) extraCard.hidden = on;
+  $("manualParagraph").disabled = on;
+
+  const grid = document.querySelector("#detailCard .form-grid");
+  if (grid) grid.classList.toggle("has-manual-disabled", on);
+  const detailCard = $("detailCard");
+  if (detailCard) detailCard.classList.toggle("is-manual", on);
+
+  if (on) {
+    for (const errorId of ["nameError", "donationError"]) {
+      const error = $(errorId);
+      if (error) {
+        error.hidden = true;
+        error.textContent = "";
+      }
+    }
+  } else {
+    $("manualParagraphError").hidden = true;
+    $("manualParagraphError").textContent = "";
+    $("manualFullParagraph").removeAttribute("aria-invalid");
+    $("manualFullField").classList.remove("has-error");
+  }
+  updateManualFullCount();
 }
 
 function updateNetworkBadge() {
@@ -1065,6 +1129,7 @@ async function copyPrompt() {
 /** Check the form; marks the first problem and returns false when something is missing. */
 function validateDesignInputs() {
   const topic = currentTopic();
+  const manualMode = manualModeOn();
   const name = $("donorName").value.trim();
   const donation = $("donation").value.trim();
   let valid = true;
@@ -1072,11 +1137,11 @@ function validateDesignInputs() {
     setFieldError("eventTopic", "topicError", "පින්කම / ඉදිකිරීමේ මාතෘකාව ඇතුළත් කරන්න.");
     valid = false;
   }
-  if (!name) {
+  if (!manualMode && !name) {
     setFieldError("donorName", "nameError", "දායකයාගේ නම ඇතුළත් කරන්න.");
     valid = false;
   }
-  if (!donation) {
+  if (!manualMode && !donation) {
     setFieldError("donation", "donationError", "දායකත්වය ඇතුළත් කරන්න.");
     valid = false;
   }
@@ -1086,9 +1151,11 @@ function validateDesignInputs() {
   }
   if (!valid) {
     const noPhoto = missingReferences().length > 0;
-    const target = noPhoto ? $("refsCard") : !topic ? $("eventTopic") : !name ? $("donorName") : $("donation");
+    const nameMissing = !manualMode && !name;
+    const donationMissing = !manualMode && !donation;
+    const target = noPhoto ? $("refsCard") : !topic ? $("eventTopic") : nameMissing ? $("donorName") : donationMissing ? $("donation") : $("donorName");
     target.scrollIntoView({ behavior: "smooth", block: "center" });
-    const focusTarget = noPhoto ? null : !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
+    const focusTarget = noPhoto ? null : !topic ? $("eventTopic") : nameMissing ? $("donorName") : donationMissing ? $("donation") : null;
     if (focusTarget) focusTarget.focus({ preventScroll: true });
   }
   return valid;
@@ -2103,7 +2170,7 @@ function setFieldError(inputId, errorId, message) {
   const input = $(inputId);
   const error = $(errorId);
   if (input) input.setAttribute("aria-invalid", "true");
-  const box = input ? input.closest(".topic-field") : null;
+  const box = input ? input.closest(".topic-field, .manual-paragraph-field") : null;
   if (box) box.classList.add("has-error");
   if (error) {
     error.textContent = message;
@@ -2112,11 +2179,11 @@ function setFieldError(inputId, errorId, message) {
 }
 
 function clearFieldErrors() {
-  for (const pair of [["donorName", "nameError"], ["donation", "donationError"], ["eventTopic", "topicError"]]) {
+  for (const pair of [["donorName", "nameError"], ["donation", "donationError"], ["eventTopic", "topicError"], ["manualFullParagraph", "manualParagraphError"]]) {
     const input = $(pair[0]);
     const error = $(pair[1]);
     if (input) input.removeAttribute("aria-invalid");
-    const box = input ? input.closest(".topic-field") : null;
+    const box = input ? input.closest(".topic-field, .manual-paragraph-field") : null;
     if (box) box.classList.remove("has-error");
     if (error) {
       error.hidden = true;
@@ -2141,6 +2208,7 @@ async function onGenerate(event) {
   $("topicError").hidden = true;
   $("refError").hidden = true;
   const topic = currentTopic();
+  const manualMode = manualModeOn();
   const name = $("donorName").value.trim();
   const donation = $("donation").value.trim();
   const gender = document.querySelector("input[name=gender]:checked");
@@ -2148,6 +2216,7 @@ async function onGenerate(event) {
   const age = document.querySelector("input[name=age]:checked");
   const child = age ? age.value === "child" : false;
   const manual = $("manualParagraph").value.trim();
+  const manualFull = $("manualFullParagraph").value.trim();
   let valid = true;
   if (!topic) {
     setFieldError("eventTopic", "topicError", "පින්කම හෝ ඉදිකිරීමේ මාතෘකාව ඇතුළත් කරන්න.");
@@ -2159,30 +2228,48 @@ async function onGenerate(event) {
     showReferenceError();
     valid = false;
   }
-  if (!name) {
-    setFieldError("donorName", "nameError", "දායකයාගේ නම ඇතුළත් කරන්න.");
-    valid = false;
-  }
-  if (!donation) {
-    setFieldError("donation", "donationError", "දායකත්වය ඇතුළත් කරන්න.");
-    valid = false;
-  }
-  if (!gender) {
-    showGenerateError("කරුණාකර පිරිමි හෝ ගැහැණු තෝරන්න.");
-    valid = false;
+  if (manualMode) {
+    if (!manualFull) {
+      setFieldError("manualFullParagraph", "manualParagraphError", "පුණ්‍යානුමෝදනා ඡේදය ඇතුළත් කරන්න.");
+      valid = false;
+    }
+  } else {
+    if (!name) {
+      setFieldError("donorName", "nameError", "දායකයාගේ නම ඇතුළත් කරන්න.");
+      valid = false;
+    }
+    if (!donation) {
+      setFieldError("donation", "donationError", "දායකත්වය ඇතුළත් කරන්න.");
+      valid = false;
+    }
+    if (!gender) {
+      showGenerateError("කරුණාකර පිරිමි හෝ ගැහැණු තෝරන්න.");
+      valid = false;
+    }
   }
   if (!valid) {
     const target = !topic ? $("eventTopic")
       : refsMissing ? $("refsCard")
+      : manualMode ? $("manualFullParagraph")
       : !name ? $("donorName")
       : !donation ? $("donation")
       : $("genderMale");
     if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
-    const focusTarget = !topic ? $("eventTopic") : !name ? $("donorName") : !donation ? $("donation") : null;
+    const focusTarget = !topic ? $("eventTopic")
+      : manualMode ? $("manualFullParagraph")
+      : !name ? $("donorName")
+      : !donation ? $("donation")
+      : null;
     if (focusTarget && focusTarget.focus) focusTarget.focus({ preventScroll: true });
     return;
   }
-  await proceedGenerate({ topic, name, donation, female, child, manual });
+  await proceedGenerate({
+    topic, name, donation, female,
+    child: manualMode ? false : child,
+    manual: manualMode ? "" : manual,
+    manualMode,
+    manualFull: manualMode ? manualFull : ""
+  });
 }
 
 /**
@@ -2209,12 +2296,14 @@ async function proceedGenerate(fields) {
   await renderPoster(fields);
 }
 
-async function renderPoster({ topic, name, donation, female, child, manual }) {
+async function renderPoster({ topic, name, donation, female, child, manual, manualMode, manualFull }) {
   setBusy(true, "පුණ්‍යානුමෝදනා පත සකසමින්...");
   try {
     await ensureFont();
     await nextPaint();
-    const text = buildReceiptText({ name, donation, female, child, manualParagraph: manual });
+    const text = manualMode
+      ? String(manualFull || "").trim()
+      : buildReceiptText({ name, donation, female, child, manualParagraph: manual });
     // The title is baked here rather than by renderReceipt: the sheet already
     // carries its own artwork, so the receipt only paints the blessing.
     const rendered = renderReceipt(state.sheet, state.region, text, null, {
@@ -2230,7 +2319,7 @@ async function renderPoster({ topic, name, donation, female, child, manual }) {
       topic
     });
     state.result = rendered;
-    state.donor = { name, female, child };
+    state.donor = { name: name || "දායක", female, child };
     state.pngBlob = null;
     state.pdfBlob = null;
     state.resultVersion += 1;
@@ -2499,7 +2588,8 @@ async function printPoster() {
 
 function editReceipt() {
   $("receiptForm").scrollIntoView({ behavior: "smooth", block: "start" });
-  window.setTimeout(() => $("donorName").focus(), 350);
+  const target = manualModeOn() ? $("manualFullParagraph") : $("donorName");
+  window.setTimeout(() => target.focus(), 350);
 }
 
 function setBusy(on, message) {

@@ -182,6 +182,25 @@
             </div>
             <p class="card-copy">මෙහි ලියන දේ පතේ <b>මාතෘකාවටත්</b>, <b>පුණ්‍යානුමෝදනා ඡේදයටත්</b> යෙදේ.</p>
 
+            <label class="manual-toggle" for="manualMode">
+              <input id="manualMode" name="manualMode" type="checkbox" aria-describedby="manualModeHint">
+              <span class="manual-toggle-copy">
+                <b>පුණ්‍යානුමෝදනා ඡේදය සම්පූර්ණයෙන්ම අතින් ලියන්න</b>
+                <small id="manualModeHint">මෙය තෝරාගත් විට දායකයාගේ නම, දායකත්වය, ස්ත්‍රී/පුරුෂ භාවය, වයස සහ දිනය disable වේ. සම්පූර්ණ ඡේදය පහත කොටුවේ ඔබම ලියන්න.</small>
+              </span>
+              <span class="manual-toggle-check" aria-hidden="true">✓</span>
+            </label>
+
+            <div class="field manual-paragraph-field" id="manualFullField" hidden>
+              <div class="topic-heading">
+                <label for="manualFullParagraph">පුණ්‍යානුමෝදනා ඡේදය (අතින්)</label>
+                <span id="manualFullCount" class="meta-label">0 / 2000</span>
+              </div>
+              <textarea id="manualFullParagraph" name="manualFullParagraph" maxlength="2000" rows="7" placeholder="උදා: මෙම උතුම් පින්කම උදෙසා රුපියල් 5000/= කින් දායක වූ චනුක ප්‍රදීප් මහතාටත්, එතුමාගේ පවුලේ සියලුම දෙනාටත් මෙම උතුම් කුසල කර්මයේ ආනිශංස අත්වේවා! ..." enterkeyhint="next"></textarea>
+              <p class="hint">නම, දායකත්ව මුදල, ස්ත්‍රී/පුරුෂ භාවය ආදී සියලු විස්තර ඇතුළත් කර සම්පූර්ණ ඡේදය මෙහි ලියන්න. මෙය පතේ ප්‍රධාන පෙළ කොටුවේ ලියැවේ.</p>
+              <p id="manualParagraphError" class="field-error" hidden></p>
+            </div>
+
             <div class="form-grid">
               <div class="field topic-field" id="topicCard">
                 <div class="topic-heading">
@@ -402,7 +421,7 @@
             <p class="pirith-url">🔗 <span>https://punnyanumodana-dharma-vimansa.vercel.app/</span></p>
           </section>
 
-          <section class="card manual-card">
+          <section class="card manual-card" id="manualCard">
             <div class="card-heading">
               <div>
                 <p class="eyebrow">අමතර · OPTIONAL</p>
